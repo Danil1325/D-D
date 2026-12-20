@@ -130,6 +130,7 @@ public static class DependencyInjection
             mapper.Register(AccountErrorCodes.EmailAlreadyInUse, StatusCodes.Status409Conflict);
             mapper.Register(AccountErrorCodes.UsernameAlreadyInUse, StatusCodes.Status409Conflict);
             mapper.Register(AccountErrorCodes.InvalidCredentials, StatusCodes.Status401Unauthorized);
+            mapper.Register("UNAUTHORIZED", StatusCodes.Status401Unauthorized);
 
             // Character-creation codes (see CharacterService).
             mapper.Register(CharacterErrorCodes.RaceNotFound, StatusCodes.Status404NotFound);
@@ -278,7 +279,9 @@ public static class DependencyInjection
         services.AddScoped<ICharacterInventoryRepository, MockCharacterInventoryRepository>();
         services.AddScoped<IShopService, ShopService>();
 
-        services.AddScoped<ICurrentPlayerService, MockCurrentPlayerService>();
+        services.AddHttpContextAccessor();
+        services.AddScoped<ICurrentPlayerService, DnDGame.API.Services.AuthenticatedPlayerService>();
+        services.AddScoped<ArenaService>();
         services.AddScoped<ICharacterService, CharacterService>();
         services.AddScoped<ICardService, CardService>();
         services.AddScoped<IDeckService, DeckService>();

@@ -32,6 +32,8 @@ public interface IBattleService
     /// <summary>Throws DomainException(NOT_FOUND) if the battle doesn't exist or isn't owned by the current player.</summary>
     Task<BattleStateDto> GetBattleStateAsync(int battleId);
 
+    Task<BattleStateDto> RollCombatDiceAsync(int battleId, RollCombatDiceRequest request);
+
     Task<BattleStateDto> PlayCardAsync(int battleId, PlayCardRequestDto request);
 
     /// <summary>

@@ -17,4 +17,7 @@ public interface ICurrentPlayerService
 {
     /// <summary>The id of the player making the current request.</summary>
     int GetCurrentPlayerId();
+
+    /// <summary>The account/owner identity, also available before character creation.</summary>
+    string GetCurrentOwnerId() => GetCurrentPlayerId().ToString(System.Globalization.CultureInfo.InvariantCulture);
 }

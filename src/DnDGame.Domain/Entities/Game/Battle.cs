@@ -135,6 +135,10 @@ public class Battle : BaseEntity
     /// </summary>
     public TurnType CurrentTurn { get; set; } = TurnType.Player;
 
+    public int[] CombatDice { get; set; } = new int[3];
+    public int DiceRollsRemaining { get; set; } = 3;
+    public bool DiceConsumed { get; set; }
+
     /// <summary>
     /// Chronological history of meaningful battle events (attacks, card plays,
     /// dice rolls, etc.) for both combatants.

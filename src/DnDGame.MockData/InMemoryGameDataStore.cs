@@ -121,4 +121,10 @@ public class InMemoryGameDataStore
     public int GetNextAccountId() => _nextAccountId++;
     public int GetNextPlayerQuestId() => _nextPlayerQuestId++;
     public int GetNextScenarioProgressId() => _nextScenarioProgressId++;
+
+    public void SynchronizeRuntimeIdCounters()
+    {
+        _nextCharacterId = Math.Max(_nextCharacterId, Characters.Select(x => x.Id).DefaultIfEmpty().Max() + 1);
+        _nextAccountId = Math.Max(_nextAccountId, Accounts.Select(x => x.Id).DefaultIfEmpty().Max() + 1);
+    }
 }

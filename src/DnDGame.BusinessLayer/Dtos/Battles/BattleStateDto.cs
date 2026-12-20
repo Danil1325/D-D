@@ -16,6 +16,7 @@ public class BattleStateDto
 {
     public int Id { get; init; }
     public int GameSessionId { get; init; }
+    public int? LocationId { get; init; }
     public GameSessionStatus Status { get; init; }
     public TurnType CurrentTurn { get; init; }
     public int CurrentRound { get; init; }
@@ -26,6 +27,7 @@ public class BattleStateDto
     public int PlayerMaxEnergyPerTurn { get; init; }
     public int PlayerBlock { get; init; }
 
+    public string EnemyName { get; init; } = string.Empty;
     public int EnemyCurrentHealth { get; init; }
     public int EnemyMaxHealth { get; init; }
     public int EnemyBlock { get; init; }
@@ -36,6 +38,9 @@ public class BattleStateDto
 
     public IReadOnlyList<ActiveEffectDto> ActiveEffects { get; init; } = Array.Empty<ActiveEffectDto>();
 
+    public IReadOnlyList<int> CombatDice { get; init; } = Array.Empty<int>();
+    public int DiceRollsRemaining { get; init; }
+    public bool DiceConsumed { get; init; }
     public bool RewardsGranted { get; init; }
 
     /// <summary>
@@ -43,10 +48,11 @@ public class BattleStateDto
     /// docs/ARCHITECTURE.md §15), so callers resolve it separately (e.g. from the
     /// Enemy repository) and pass it in.
     /// </summary>
-    public static BattleStateDto FromDomain(Battle battle, BattleDeck battleDeck, int enemyMaxHealth) => new()
+    public static BattleStateDto FromDomain(Battle battle, BattleDeck battleDeck, int enemyMaxHealth, string enemyName) => new()
     {
         Id = battle.Id,
         GameSessionId = battle.GameSessionId,
+        LocationId = (int?)battle.LocationId,
         Status = battle.Status,
         CurrentTurn = battle.CurrentTurn,
         CurrentRound = battle.CurrentRound,
@@ -57,6 +63,7 @@ public class BattleStateDto
         PlayerMaxEnergyPerTurn = battle.MaxPlayerEnergyPerTurn,
         PlayerBlock = battleDeck.CurrentBlock,
 
+        EnemyName = enemyName,
         EnemyCurrentHealth = battle.EnemyCurrentHealth,
         EnemyMaxHealth = enemyMaxHealth,
         EnemyBlock = battle.EnemyBlock,
@@ -67,6 +74,9 @@ public class BattleStateDto
 
         ActiveEffects = battle.ActiveEffects.Select(ActiveEffectDto.FromDomain).ToList(),
 
+        CombatDice = battle.CombatDice.ToArray(),
+        DiceRollsRemaining = battle.DiceRollsRemaining,
+        DiceConsumed = battle.DiceConsumed,
         RewardsGranted = battle.RewardsGranted
     };
 }

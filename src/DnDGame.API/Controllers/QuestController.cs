@@ -1,3 +1,5 @@
+using DnDGame.API.Services;
+using Microsoft.AspNetCore.Authorization;
 using DnDGame.BusinessLayer.Models;
 using DnDGame.BusinessLayer.Services.Interfaces;
 using Microsoft.AspNetCore.Mvc;
@@ -11,6 +13,7 @@ namespace DnDGame.API.Controllers;
 /// characters, sessions or quests; 409 for quest-state conflicts; 400 for bad input).
 /// </summary>
 [ApiController]
+[Authorize]
 [Route("api/quests")]
 public class QuestController : ControllerBase
 {
@@ -24,6 +27,8 @@ public class QuestController : ControllerBase
     [HttpGet("{playerId:int}/available")]
     public async Task<ActionResult<IReadOnlyList<QuestView>>> GetAvailable(int playerId, [FromQuery] int? locationId = null)
     {
+        if (!User.OwnsPlayer(playerId)) return NotFound();
+
         var result = await _questService.GetAvailableQuestsForPlayerAsync(playerId, locationId);
         return Ok(result);
     }
@@ -31,6 +36,8 @@ public class QuestController : ControllerBase
     [HttpGet("{playerId:int}/active")]
     public async Task<ActionResult<IReadOnlyList<QuestProgressView>>> GetActive(int playerId)
     {
+        if (!User.OwnsPlayer(playerId)) return NotFound();
+
         var result = await _questService.GetActiveQuestsForPlayerAsync(playerId);
         return Ok(result);
     }
@@ -38,6 +45,8 @@ public class QuestController : ControllerBase
     [HttpGet("{playerId:int}/completed")]
     public async Task<ActionResult<IReadOnlyList<QuestProgressView>>> GetCompleted(int playerId)
     {
+        if (!User.OwnsPlayer(playerId)) return NotFound();
+
         var result = await _questService.GetCompletedQuestsForPlayerAsync(playerId);
         return Ok(result);
     }
@@ -45,14 +54,9 @@ public class QuestController : ControllerBase
     [HttpPost("{playerId:int}/{questId:int}/start")]
     public async Task<ActionResult<QuestProgressView>> Start(int playerId, int questId)
     {
-        var result = await _questService.StartQuestForPlayerAsync(playerId, questId);
-        return Ok(result);
-    }
+        if (!User.OwnsPlayer(playerId)) return NotFound();
 
-    [HttpPost("{playerId:int}/{questId:int}/complete")]
-    public async Task<ActionResult<QuestCompletionResult>> Complete(int playerId, int questId)
-    {
-        var result = await _questService.CompleteQuestForPlayerAsync(playerId, questId);
+        var result = await _questService.StartQuestForPlayerAsync(playerId, questId);
         return Ok(result);
     }
 }

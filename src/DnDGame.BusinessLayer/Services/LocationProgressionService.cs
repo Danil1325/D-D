@@ -277,7 +277,8 @@ public class LocationProgressionService : ILocationProgressionService
 
     private async Task<GameSession> RequireSessionAsync(int characterId)
     {
-        var sessions = await _gameSessionRepository.GetByCharacterIdAsync(characterId);
+        var sessions = (await _gameSessionRepository.GetByCharacterIdAsync(characterId))
+            .Where(session => !session.IsArenaSession).ToList();
         return sessions.FirstOrDefault(session => session.Status == GameSessionStatus.InProgress)
             ?? sessions.FirstOrDefault()
             ?? throw new DomainException(ErrorCodes.NotFound, $"No game session was found for character {characterId}.");

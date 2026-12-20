@@ -4,6 +4,7 @@ using DnDGame.BusinessLayer.Common.Exceptions;
 using DnDGame.BusinessLayer.Dtos.Scenarios;
 using DnDGame.BusinessLayer.Repositories.Interfaces;
 using DnDGame.BusinessLayer.Services.Interfaces;
+using DnDGame.Domain.Configuration;
 using DnDGame.Domain.Engine.Common;
 using DnDGame.Domain.Engine.Scenario;
 using DnDGame.Domain.Entities.Characters;
@@ -16,14 +17,10 @@ namespace DnDGame.BusinessLayer.Services;
 /// Orchestrates the interactive scenario over <see cref="IScenarioEngine"/>.
 ///
 /// Design decisions:
-/// - <see cref="PlayerCharacter.OwnerId"/> is how a player id maps to a character
-///   (there is no Account-to-Character relationship yet), following the mock-data
-///   convention that every character carries a fixed owner id.
+/// - <see cref="PlayerCharacter.OwnerId"/> identifies the account that owns a character.
 /// - A run belongs to a <see cref="GameSession"/>. Starting a run reuses the
 ///   character's existing session, or creates one for the single seeded adventure.
-/// - Visited/selected bookkeeping is not persisted on <see cref="ScenarioProgress"/>,
-///   so a resumed run rebuilds it empty; each request rebuilds the state from the
-///   progress record and the scene catalog.
+/// - The progress record preserves visited scenes and selected choices across requests.
 /// - Engine failures are translated to DomainException here (the business layer
 ///   never lets engine codes leak to the HTTP mapper).
 /// </summary>
@@ -38,6 +35,9 @@ public class ScenarioService : IScenarioService
     private readonly IPlayerQuestRepository _playerQuestRepository;
     private readonly ILocationRepository _locationRepository;
     private readonly IExplicitLocationUnlockService _explicitLocationUnlockService;
+    private readonly IExperienceService _experienceService;
+    private static readonly SemaphoreSlim[] RunLocks = Enumerable.Range(0, 64)
+        .Select(_ => new SemaphoreSlim(1, 1)).ToArray();
 
     public ScenarioService(
         IScenarioEngine engine,
@@ -48,7 +48,8 @@ public class ScenarioService : IScenarioService
         IQuestRepository questRepository,
         IPlayerQuestRepository playerQuestRepository,
         ILocationRepository locationRepository,
-        IExplicitLocationUnlockService explicitLocationUnlockService)
+        IExplicitLocationUnlockService explicitLocationUnlockService,
+        IExperienceService? experienceService = null)
     {
         _engine = engine;
         _characterRepository = characterRepository;
@@ -59,6 +60,7 @@ public class ScenarioService : IScenarioService
         _playerQuestRepository = playerQuestRepository;
         _locationRepository = locationRepository;
         _explicitLocationUnlockService = explicitLocationUnlockService;
+        _experienceService = experienceService ?? new ExperienceService(new LevelProgressionRules());
     }
 
     public async Task<StorySceneDto> GetCurrentAsync(int playerId)
@@ -69,7 +71,7 @@ public class ScenarioService : IScenarioService
 
         var scenes = await _sceneRepository.GetAllAsync();
 
-        var state = RequireEngineOk(_engine.ResumeScenario(progress, Array.Empty<int>(), Array.Empty<int>()));
+        var state = RequireEngineOk(_engine.ResumeScenario(progress, progress.VisitedSceneIds, progress.SelectedChoiceIds));
         var currentScene = RequireEngineOk(_engine.GetCurrentScene(state, scenes, character));
         var catalogScene = scenes.First(scene => scene.Id == currentScene.Id);
         var availableChoices = RequireEngineOk(_engine.GetAvailableChoices(state, catalogScene, character));
@@ -91,7 +93,10 @@ public class ScenarioService : IScenarioService
         };
     }
 
-    public async Task<ScenarioProgressDto> StartAsync(int playerId)
+    public Task<ScenarioProgressDto> StartAsync(int playerId) =>
+        WithRunLockAsync(playerId, () => StartCoreAsync(playerId));
+
+    private async Task<ScenarioProgressDto> StartCoreAsync(int playerId)
     {
         var character = await RequireCharacterAsync(playerId);
         var session = await RequireSessionOrCreateAsync(character.Id);
@@ -124,6 +129,8 @@ public class ScenarioService : IScenarioService
             progress.QuestProgress.Clear();
             progress.StoryFlags.Clear();
             progress.UnlockedLocationIds.Clear();
+            progress.VisitedSceneIds.Clear();
+            progress.SelectedChoiceIds.Clear();
         }
 
         var scenes = await _sceneRepository.GetAllAsync();
@@ -138,13 +145,18 @@ public class ScenarioService : IScenarioService
             quests,
             playerQuests));
 
-        await PersistRunAsync(progress, character, playerQuests, progressWasCreated);
+        await PersistRunAsync(state, character, playerQuests, progressWasCreated);
         return ScenarioProgressDto.FromDomain(state.Progress);
     }
 
-    public async Task<ScenarioProgressDto> SelectChoiceAsync(SelectChoiceRequest request)
+    public Task<ScenarioProgressDto> SelectChoiceAsync(SelectChoiceRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
+        return WithRunLockAsync(request.PlayerId, () => SelectChoiceCoreAsync(request));
+    }
+
+    private async Task<ScenarioProgressDto> SelectChoiceCoreAsync(SelectChoiceRequest request)
+    {
 
         var character = await RequireCharacterAsync(request.PlayerId);
         var session = await RequireSessionAsync(character.Id);
@@ -172,7 +184,7 @@ public class ScenarioService : IScenarioService
             throw new DomainException(ErrorCodes.NotFound, $"Scene {request.SceneId} was not found in the catalog.");
         }
 
-        var state = RequireEngineOk(_engine.ResumeScenario(progress, Array.Empty<int>(), Array.Empty<int>()));
+        var state = RequireEngineOk(_engine.ResumeScenario(progress, progress.VisitedSceneIds, progress.SelectedChoiceIds));
         var selection = RequireEngineOk(_engine.SelectChoice(
             state,
             scene,
@@ -182,10 +194,25 @@ public class ScenarioService : IScenarioService
             quests,
             playerQuests));
 
-        await PersistRunAsync(progress, character, playerQuests, progressWasCreated: false);
+        var progression = _experienceService.AddExperience(character, 0);
+        await PersistRunAsync(selection.State, character, playerQuests, progressWasCreated: false);
 
         var newLocationIds = await UnlockExplicitLocationsAsync(character, selection.AppliedConsequences);
-        return ScenarioProgressDto.FromDomain(progress, newLocationIds);
+        return ScenarioProgressDto.FromDomain(progress, newLocationIds, progression.CurrentLevel, progression.DidLevelUp);
+    }
+
+    private static async Task<ScenarioProgressDto> WithRunLockAsync(int playerId, Func<Task<ScenarioProgressDto>> action)
+    {
+        var gate = RunLocks[(int)((uint)playerId % (uint)RunLocks.Length)];
+        await gate.WaitAsync();
+        try
+        {
+            return await action();
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
 
     public async Task<IReadOnlyList<LocationDto>> GetLocationsAsync()
@@ -210,7 +237,8 @@ public class ScenarioService : IScenarioService
 
     private async Task<GameSession> RequireSessionAsync(int characterId)
     {
-        var sessions = await _gameSessionRepository.GetByCharacterIdAsync(characterId);
+        var sessions = (await _gameSessionRepository.GetByCharacterIdAsync(characterId))
+            .Where(session => !session.IsArenaSession).ToList();
         return sessions.FirstOrDefault(session => session.Status == GameSessionStatus.InProgress)
             ?? sessions.FirstOrDefault()
             ?? throw new DomainException(ErrorCodes.NotFound, $"No game session was found for character {characterId}.");
@@ -218,7 +246,8 @@ public class ScenarioService : IScenarioService
 
     private async Task<GameSession> RequireSessionOrCreateAsync(int characterId)
     {
-        var existing = await _gameSessionRepository.GetByCharacterIdAsync(characterId);
+        var existing = (await _gameSessionRepository.GetByCharacterIdAsync(characterId))
+            .Where(session => !session.IsArenaSession).ToList();
         if (existing.Count > 0)
         {
             return existing.FirstOrDefault(session => session.Status == GameSessionStatus.InProgress)
@@ -242,11 +271,14 @@ public class ScenarioService : IScenarioService
     }
 
     private async Task PersistRunAsync(
-        ScenarioProgress progress,
+        ScenarioState state,
         PlayerCharacter character,
         ICollection<PlayerQuest> playerQuests,
         bool progressWasCreated)
     {
+        var progress = state.Progress;
+        progress.VisitedSceneIds.UnionWith(state.VisitedSceneIds);
+        progress.SelectedChoiceIds.UnionWith(state.SelectedChoiceIds);
         if (progressWasCreated)
         {
             await _progressRepository.AddAsync(progress);

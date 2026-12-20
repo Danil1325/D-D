@@ -532,7 +532,8 @@ public sealed class LocationService : ILocationService
 
     private async Task<int> ResolveSessionIdForCharacterAsync(PlayerCharacter character)
     {
-        var sessions = await _gameSessionRepository.GetByCharacterIdAsync(character.Id);
+        var sessions = (await _gameSessionRepository.GetByCharacterIdAsync(character.Id))
+            .Where(session => !session.IsArenaSession).ToList();
         var inProgressSessionId = sessions.FirstOrDefault(s => s.Status == GameSessionStatus.InProgress)?.Id;
         if (inProgressSessionId.HasValue)
         {

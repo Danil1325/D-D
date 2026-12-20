@@ -12,8 +12,7 @@ namespace DnDGame.API.Controllers;
 /// missing players/characters/sessions/locations, 400 for bad input/unmet unlock
 /// requirements, 409 for unlock-state conflicts).
 /// </summary>
-[ApiController]
-[Route("api/locations")]
+[NonController]
 public class LocationController : ControllerBase
 {
     private readonly ILocationService _locationService;
@@ -23,28 +22,24 @@ public class LocationController : ControllerBase
         _locationService = locationService;
     }
 
-    [HttpGet]
     public async Task<ActionResult<IReadOnlyList<LocationSummaryDto>>> GetAll()
     {
         var result = await _locationService.GetAllLocationsAsync();
         return Ok(result);
     }
 
-    [HttpGet("player/{playerId:int}")]
     public async Task<ActionResult<IReadOnlyList<LocationStatusDto>>> GetProgressForPlayer(int playerId)
     {
         var result = await _locationService.GetProgressForPlayerAsync(playerId);
         return Ok(result);
     }
 
-    [HttpGet("player/{playerId:int}/route")]
     public async Task<ActionResult<IReadOnlyList<LocationRouteDto>>> GetRouteForPlayer(int playerId)
     {
         var result = await _locationService.GetRouteForPlayerAsync(playerId);
         return Ok(result);
     }
 
-    [HttpGet("{locationId}/enemies")]
     public async Task<ActionResult<IReadOnlyList<LocationEnemyDto>>> GetAvailableEnemies(
         LocationId locationId, [FromQuery] int playerId, [FromQuery] string? subLocation = null)
     {
@@ -52,14 +47,12 @@ public class LocationController : ControllerBase
         return Ok(result);
     }
 
-    [HttpGet("{locationId}")]
     public async Task<ActionResult<LocationDetailsDto>> GetById(LocationId locationId)
     {
         var result = await _locationService.GetLocationByIdAsync(locationId);
         return Ok(result);
     }
 
-    [HttpPost("travel")]
     public async Task<ActionResult<TravelToLocationResultDto>> Travel([FromBody] TravelToLocationRequest request)
     {
         var result = await _locationService.TravelToLocationAsync(request);

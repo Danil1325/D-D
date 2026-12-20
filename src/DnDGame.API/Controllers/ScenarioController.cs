@@ -1,3 +1,5 @@
+using DnDGame.API.Services;
+using Microsoft.AspNetCore.Authorization;
 using DnDGame.BusinessLayer.Dtos.Scenarios;
 using DnDGame.BusinessLayer.Services.Interfaces;
 using Microsoft.AspNetCore.Mvc;
@@ -12,6 +14,7 @@ namespace DnDGame.API.Controllers;
 /// conflicts, 400 for malformed requests).
 /// </summary>
 [ApiController]
+[Authorize]
 [Route("api/scenario")]
 public class ScenarioController : ControllerBase
 {
@@ -25,6 +28,8 @@ public class ScenarioController : ControllerBase
     [HttpGet("current/{playerId:int}")]
     public async Task<ActionResult<StorySceneDto>> GetCurrent(int playerId)
     {
+        if (!User.OwnsPlayer(playerId)) return NotFound();
+
         var result = await _scenarioService.GetCurrentAsync(playerId);
         return Ok(result);
     }
@@ -32,6 +37,8 @@ public class ScenarioController : ControllerBase
     [HttpPost("start/{playerId:int}")]
     public async Task<ActionResult<ScenarioProgressDto>> Start(int playerId)
     {
+        if (!User.OwnsPlayer(playerId)) return NotFound();
+
         var result = await _scenarioService.StartAsync(playerId);
         return CreatedAtAction(nameof(GetCurrent), new { playerId }, result);
     }
@@ -39,10 +46,13 @@ public class ScenarioController : ControllerBase
     [HttpPost("choice")]
     public async Task<ActionResult<ScenarioProgressDto>> SelectChoice([FromBody] SelectChoiceRequest request)
     {
+        if (!User.OwnsPlayer(request.PlayerId)) return NotFound();
+
         var result = await _scenarioService.SelectChoiceAsync(request);
         return Ok(result);
     }
 
+    [AllowAnonymous]
     [HttpGet("locations")]
     public async Task<ActionResult<IReadOnlyList<LocationDto>>> GetLocations()
     {
@@ -50,6 +60,7 @@ public class ScenarioController : ControllerBase
         return Ok(result);
     }
 
+    [AllowAnonymous]
     [HttpGet("locations/{locationId:int}")]
     public async Task<ActionResult<LocationDto>> GetLocation(int locationId)
     {

@@ -31,6 +31,7 @@ public class CharacterService : ICharacterService
     private readonly ICharacterPortraitRepository _portraitRepository;
     private readonly ICurrentPlayerService _currentPlayerService;
     private readonly IAchievementService _achievementService;
+    private readonly IAccountRepository? _accountRepository;
 
     public CharacterService(
         ICharacterRepository characterRepository,
@@ -38,7 +39,8 @@ public class CharacterService : ICharacterService
         IClassRepository classRepository,
         ICharacterPortraitRepository portraitRepository,
         ICurrentPlayerService currentPlayerService,
-        IAchievementService achievementService)
+        IAchievementService achievementService,
+        IAccountRepository? accountRepository = null)
     {
         _characterRepository = characterRepository;
         _raceRepository = raceRepository;
@@ -46,14 +48,44 @@ public class CharacterService : ICharacterService
         _portraitRepository = portraitRepository;
         _currentPlayerService = currentPlayerService;
         _achievementService = achievementService;
+        _accountRepository = accountRepository;
+    }
+
+    public async Task<CharacterResponseDto> CreateAsync(int accountId, CreateCharacterRequestDto request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var account = _accountRepository is null ? null : await _accountRepository.GetByIdAsync(accountId);
+        if (account is null)
+            throw new DomainException(ErrorCodes.NotFound, "Account was not found.");
+        if (account.CharacterId.HasValue)
+            throw new DomainException(ErrorCodes.Conflict, "The account already has a character.");
+
+        var created = await CreateForOwnerAsync(accountId.ToString(CultureInfo.InvariantCulture), new NewGameCharacterRequestDto
+        {
+            Name = request.Name, Race = (RaceType)request.RaceId, ClassId = request.ClassId
+        });
+        account.CharacterId = created.Id;
+        return created;
     }
 
     public async Task<CharacterResponseDto> CreateNewGameAsync(NewGameCharacterRequestDto request)
     {
         ArgumentNullException.ThrowIfNull(request);
+        var ownerId = _currentPlayerService.GetCurrentOwnerId();
+        if (_accountRepository is not null && int.TryParse(ownerId, out var accountId) &&
+            await _accountRepository.GetByIdAsync(accountId) is not null)
+            return await CreateAsync(accountId, new CreateCharacterRequestDto
+            {
+                Name = request.Name, RaceId = (int)request.Race, ClassId = request.ClassId
+            });
+        return await CreateForOwnerAsync(ownerId, request);
+    }
+
+    private async Task<CharacterResponseDto> CreateForOwnerAsync(string ownerId, NewGameCharacterRequestDto request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
         ThrowIfInvalid(ValidateNewGame(request));
 
-        var ownerId = _currentPlayerService.GetCurrentPlayerId().ToString(CultureInfo.InvariantCulture);
         await EnsurePlayerHasNoCharacterAsync(ownerId);
 
         var race = await RequireRaceAsync((int)request.Race);
@@ -110,7 +142,7 @@ public class CharacterService : ICharacterService
     public async Task<CharacterResponseDto> GetCurrentAsync()
     {
         var playerId = _currentPlayerService.GetCurrentPlayerId();
-        var ownerId = playerId.ToString(CultureInfo.InvariantCulture);
+        var ownerId = _currentPlayerService.GetCurrentOwnerId();
         var characters = await _characterRepository.GetAllAsync();
         var character = characters.FirstOrDefault(candidate => candidate.OwnerId == ownerId);
         if (character is null)

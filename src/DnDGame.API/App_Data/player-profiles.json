@@ -1,0 +1,31 @@
+{
+  "Accounts": [
+    {
+      "Id": 1,
+      "Username": "dan.xiaomi9@gmail.com",
+      "Email": "john22@warehouse.com",
+      "PasswordHash": "AQAAAAIAAYagAAAAENf8/9o/4JjWm5IG7w3NFDtv\u002BPJbaQg\u002B9AzcbZVmFijkstFULt7OwDWP27Q5hIvUSQ==",
+      "CreatedAt": "2026-09-21T10:30:39.4224893Z",
+      "CharacterId": 1
+    }
+  ],
+  "Characters": [
+    {
+      "Id": 1,
+      "OwnerId": "1",
+      "Name": "Dan",
+      "RaceId": 4,
+      "ClassId": 3,
+      "MaxHealth": 24,
+      "CurrentHealth": 24,
+      "Strength": 10,
+      "Dexterity": 6,
+      "Intelligence": 7,
+      "Charisma": 8,
+      "Level": 1,
+      "CurrentXp": 0,
+      "SkillPoints": 0,
+      "CreatedAt": "2026-09-21T10:52:09.1620788Z"
+    }
+  ]
+}

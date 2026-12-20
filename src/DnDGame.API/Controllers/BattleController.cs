@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using DnDGame.BusinessLayer.Dtos.Battles;
 using DnDGame.BusinessLayer.Services.Interfaces;
 using Microsoft.AspNetCore.Mvc;
@@ -5,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace DnDGame.API.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/battle")]
 public class BattleController : ControllerBase
 {
@@ -27,6 +29,12 @@ public class BattleController : ControllerBase
     {
         var result = await _battleService.GetBattleStateAsync(battleId);
         return Ok(result);
+    }
+
+    [HttpPost("{battleId:int}/roll-dice")]
+    public async Task<ActionResult<BattleStateDto>> RollDice(int battleId, [FromBody] RollCombatDiceRequest request)
+    {
+        return Ok(await _battleService.RollCombatDiceAsync(battleId, request));
     }
 
     [HttpPost("{battleId:int}/play-card")]

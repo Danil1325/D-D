@@ -262,6 +262,13 @@ public sealed class ScenarioEngine : IScenarioEngine
                 EngineErrorCodes.ScenarioRequirementNotMet);
         }
 
+        if (choice.NextSceneId is int nextSceneId && !scenes.Any(candidate => candidate.Id == nextSceneId))
+        {
+            return EngineResult<ChoiceSelectionResult>.Fail(
+                $"Scene {nextSceneId} was not found in the scenario catalog.",
+                EngineErrorCodes.ScenarioSceneNotFound);
+        }
+
         var applied = new List<ChoiceConsequence>(choice.Consequences);
         foreach (var consequence in choice.Consequences)
         {

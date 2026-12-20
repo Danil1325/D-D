@@ -9,6 +9,9 @@ namespace DnDGame.BusinessLayer.Services.Interfaces;
 /// </summary>
 public interface ICharacterService
 {
+    /// <summary>Creates and links a character for the specified account.</summary>
+    Task<CharacterResponseDto> CreateAsync(int accountId, CreateCharacterRequestDto request);
+
     /// <summary>
     /// Creates a character for the current player (Name + RaceType + ClassId).
     /// Starting attributes and health are rolled server-side from the race's

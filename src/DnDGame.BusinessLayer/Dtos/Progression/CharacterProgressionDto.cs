@@ -1,8 +1,7 @@
 namespace DnDGame.BusinessLayer.Dtos.Progression;
 
 /// <summary>
-/// Response shape for GET /api/progression/{playerId} and
-/// POST /api/progression/{playerId}/experience.
+/// Response shape for GET /api/progression/{playerId}.
 ///
 /// Experience thresholds come from LevelProgressionRules. At the maximum level
 /// there is no next tier, so <see cref="ExperienceForNextLevel"/> is null and the

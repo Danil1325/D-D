@@ -396,6 +396,31 @@ public class ScenarioServiceTests
         Assert.Equal(ErrorCodes.NotFound, exception.ErrorCode);
     }
 
+    [Fact]
+    public async Task SelectChoice_AppliesLevelUpAndCannotBeRewardedAgainAfterResume()
+    {
+        var scenario = CreateScenario();
+        var (scene, choice) = await StartAndGetOnlyChoiceAsync(scenario);
+        choice.NextSceneId = scene.Id;
+        choice.Consequences.Add(new ChoiceConsequence { EXP = 120 });
+        var request = new SelectChoiceRequest
+        {
+            PlayerId = PlayerId,
+            SceneId = scene.Id,
+            ChoiceId = choice.Id
+        };
+
+        var result = await scenario.Service.SelectChoiceAsync(request);
+        Assert.True(result.DidLevelUp);
+        Assert.Equal(2, result.Level);
+        var resumed = CreateService(scenario.Store);
+        Assert.DoesNotContain((await resumed.GetCurrentAsync(PlayerId)).Choices, candidate => candidate.Id == choice.Id);
+        await Assert.ThrowsAsync<DomainException>(() => resumed.SelectChoiceAsync(request));
+        var character = Assert.Single(scenario.Store.Characters);
+        Assert.Equal(120, character.CurrentXp);
+        Assert.Equal(3, character.SkillPoints);
+    }
+
     // --- Scenario helpers ---
 
     private static (IScenarioService Service, InMemoryGameDataStore Store) CreateScenario()

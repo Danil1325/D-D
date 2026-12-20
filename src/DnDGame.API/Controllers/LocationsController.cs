@@ -1,3 +1,5 @@
+using DnDGame.API.Services;
+using Microsoft.AspNetCore.Authorization;
 using DnDGame.BusinessLayer.Dtos.Locations;
 using DnDGame.BusinessLayer.Services.Interfaces;
 using Microsoft.AspNetCore.Mvc;
@@ -5,9 +7,10 @@ using Microsoft.AspNetCore.Mvc;
 namespace DnDGame.API.Controllers;
 
 /// <summary>
-/// Dedicated read-only location catalog API for the location progression frontend.
+/// Location catalog, player route and travel endpoints.
 /// </summary>
 [ApiController]
+[Authorize]
 [Route("api/locations")]
 public class LocationsController : ControllerBase
 {
@@ -18,6 +21,7 @@ public class LocationsController : ControllerBase
         _locationProgressionService = locationProgressionService;
     }
 
+    [AllowAnonymous]
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<LocationSummaryDto>>> GetAll()
     {
@@ -25,6 +29,7 @@ public class LocationsController : ControllerBase
         return Ok(result);
     }
 
+    [AllowAnonymous]
     [HttpGet("{locationId:int}")]
     public async Task<ActionResult<LocationDetailsDto>> GetDetails(int locationId)
     {
@@ -35,6 +40,8 @@ public class LocationsController : ControllerBase
     [HttpGet("{locationId:int}/enemies")]
     public async Task<ActionResult<IReadOnlyList<LocationEnemyDto>>> GetEnemies(int locationId, [FromQuery] int playerId)
     {
+        if (!User.OwnsPlayer(playerId)) return NotFound();
+
         var result = await _locationProgressionService.GetLocationEnemiesAsync(locationId, playerId);
         return Ok(result);
     }
@@ -42,6 +49,8 @@ public class LocationsController : ControllerBase
     [HttpPost("travel")]
     public async Task<ActionResult<TravelToLocationResultDto>> Travel([FromBody] TravelToLocationRequestDto request)
     {
+        if (!User.OwnsPlayer(request.PlayerId)) return NotFound();
+
         var result = await _locationProgressionService.TravelToLocationAsync(request);
         return Ok(result);
     }
@@ -49,6 +58,8 @@ public class LocationsController : ControllerBase
     [HttpGet("player/{playerId:int}/route")]
     public async Task<ActionResult<IReadOnlyList<LocationRouteStepDto>>> GetPlayerRoute(int playerId)
     {
+        if (!User.OwnsPlayer(playerId)) return NotFound();
+
         var result = await _locationProgressionService.GetPlayerRouteAsync(playerId);
         return Ok(result);
     }
@@ -56,6 +67,8 @@ public class LocationsController : ControllerBase
     [HttpGet("player/{playerId:int}")]
     public async Task<ActionResult<IReadOnlyList<LocationStatusDto>>> GetPlayerLocations(int playerId)
     {
+        if (!User.OwnsPlayer(playerId)) return NotFound();
+
         var result = await _locationProgressionService.GetPlayerLocationStatusesAsync(playerId);
         return Ok(result);
     }

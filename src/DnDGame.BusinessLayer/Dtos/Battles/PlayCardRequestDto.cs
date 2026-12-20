@@ -8,4 +8,5 @@ namespace DnDGame.BusinessLayer.Dtos.Battles;
 public class PlayCardRequestDto
 {
     public Guid CardInstanceId { get; set; }
+    public bool UseDice { get; set; }
 }

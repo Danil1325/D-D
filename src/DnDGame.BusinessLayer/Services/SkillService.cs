@@ -76,7 +76,7 @@ public class SkillService : ISkillService
     private async Task<PlayerCharacter> ResolveCurrentCharacterAsync()
     {
         var currentPlayerId = _currentPlayerService.GetCurrentPlayerId();
-        var ownerId = currentPlayerId.ToString(CultureInfo.InvariantCulture);
+        var ownerId = _currentPlayerService.GetCurrentOwnerId();
         var characters = await _characterRepository.GetAllAsync();
         var character = characters.FirstOrDefault(candidate => candidate.OwnerId == ownerId);
         if (character is null)

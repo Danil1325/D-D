@@ -1,3 +1,5 @@
+using DnDGame.API.Services;
+using Microsoft.AspNetCore.Authorization;
 using DnDGame.BusinessLayer.Dtos.Characters;
 using DnDGame.BusinessLayer.Services.Interfaces;
 using Microsoft.AspNetCore.Mvc;
@@ -5,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace DnDGame.API.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/character")]
 public class CharacterController : ControllerBase
 {
@@ -16,6 +19,7 @@ public class CharacterController : ControllerBase
     }
 
     /// <summary>The seeded race/class options rendered by the New Game screen.</summary>
+    [AllowAnonymous]
     [HttpGet("options")]
     public async Task<ActionResult<CharacterOptionsDto>> GetOptions()
     {
@@ -48,6 +52,6 @@ public class CharacterController : ControllerBase
     public async Task<ActionResult<CharacterResponseDto>> GetById(int id)
     {
         var result = await _characterService.GetByIdAsync(id);
-        return result is null ? NotFound() : Ok(result);
+        return result is not null && User.OwnsPlayer(result.PlayerId) ? Ok(result) : NotFound();
     }
 }

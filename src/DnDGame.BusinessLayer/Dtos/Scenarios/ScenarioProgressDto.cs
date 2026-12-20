@@ -17,6 +17,8 @@ public class ScenarioProgressDto
     public int AshClock { get; init; }
     public int Corruption { get; init; }
     public int WarScore { get; init; }
+    public int? Level { get; init; }
+    public bool DidLevelUp { get; init; }
 
     public IReadOnlyDictionary<int, int> CompanionLoyalty { get; init; } = new Dictionary<int, int>();
     public IReadOnlyDictionary<int, int> QuestProgress { get; init; } = new Dictionary<int, int>();
@@ -25,7 +27,9 @@ public class ScenarioProgressDto
 
     public static ScenarioProgressDto FromDomain(
         ScenarioProgress progress,
-        IEnumerable<int>? newLocationIds = null) => new()
+        IEnumerable<int>? newLocationIds = null,
+        int? level = null,
+        bool didLevelUp = false) => new()
     {
         GameSessionId = progress.GameSessionId,
         CurrentSceneId = progress.CurrentSceneId,
@@ -33,6 +37,8 @@ public class ScenarioProgressDto
         AshClock = progress.AshClock,
         Corruption = progress.Corruption,
         WarScore = progress.WarScore,
+        Level = level,
+        DidLevelUp = didLevelUp,
         CompanionLoyalty = new Dictionary<int, int>(progress.CompanionLoyalty),
         QuestProgress = new Dictionary<int, int>(progress.QuestProgress),
         StoryFlags = new Dictionary<string, bool>(progress.StoryFlags),

@@ -10,6 +10,7 @@ using DnDGame.Domain.Configuration;
 using DnDGame.Domain.Engine.Battle;
 using DnDGame.Domain.Engine.Common;
 using DnDGame.Domain.Engine.Enums;
+using DnDGame.Domain.Engine.Dice;
 using DnDGame.Domain.Engine.Models;
 using DnDGame.Domain.Entities.Characters;
 using DnDGame.Domain.Entities.Enemies;
@@ -35,6 +36,9 @@ public class BattleService : IBattleService
     private readonly ICombatExperienceCalculator _combatExperienceCalculator;
     private readonly ILocationEncounterService _locationEncounterService;
     private readonly IAchievementService _achievementService;
+    private readonly IDiceEngine _diceEngine;
+    private static readonly SemaphoreSlim[] BattleActionLocks = Enumerable.Range(0, 64)
+        .Select(_ => new SemaphoreSlim(1, 1)).ToArray();
 
     public BattleService(
         IBattleRepository battleRepository,
@@ -50,7 +54,8 @@ public class BattleService : IBattleService
         ICurrentPlayerService currentPlayerService,
         ICombatExperienceCalculator combatExperienceCalculator,
         ILocationEncounterService locationEncounterService,
-        IAchievementService achievementService)
+        IAchievementService achievementService,
+        IDiceEngine? diceEngine = null)
     {
         _battleRepository = battleRepository;
         _battleDeckRepository = battleDeckRepository;
@@ -66,6 +71,7 @@ public class BattleService : IBattleService
         _combatExperienceCalculator = combatExperienceCalculator;
         _locationEncounterService = locationEncounterService;
         _achievementService = achievementService;
+        _diceEngine = diceEngine ?? new DiceEngine(new CryptographicRandomNumberSource());
     }
 
     public async Task<BattleStateDto> StartBattleAsync(StartBattleRequestDto request)
@@ -113,7 +119,7 @@ public class BattleService : IBattleService
         }
 
         var (createdBattle, createdBattleDeck) = await CreateBattleAsync(session, player, enemy, deck, locationId: null);
-        return BattleStateDto.FromDomain(createdBattle, createdBattleDeck, enemy.Health);
+        return BattleStateDto.FromDomain(createdBattle, createdBattleDeck, enemy.Health, enemy.Name);
     }
 
     public async Task<BattleStateDto> StartLocationEncounterBattleAsync(StartLocationEncounterBattleRequestDto request)
@@ -168,7 +174,7 @@ public class BattleService : IBattleService
         }
 
         var (createdBattle, createdBattleDeck) = await CreateBattleAsync(session, player, enemy, deck, request.LocationId);
-        return BattleStateDto.FromDomain(createdBattle, createdBattleDeck, enemy.Health);
+        return BattleStateDto.FromDomain(createdBattle, createdBattleDeck, enemy.Health, enemy.Name);
     }
 
     /// <summary>
@@ -203,7 +209,7 @@ public class BattleService : IBattleService
             throw new DomainException(result.ErrorCode ?? EngineErrorCodes.InvalidAction, result.Message);
         }
 
-        var finalState = result.Data;
+        var finalState = ResolveEnemyTurn(player, enemy, result.Data);
 
         var battle = new Battle
         {
@@ -227,10 +233,43 @@ public class BattleService : IBattleService
     public async Task<BattleStateDto> GetBattleStateAsync(int battleId)
     {
         var (battle, battleDeck, _, enemy) = await LoadBattleAsync(battleId);
-        return BattleStateDto.FromDomain(battle, battleDeck, enemy.Health);
+        return BattleStateDto.FromDomain(battle, battleDeck, enemy.Health, enemy.Name);
     }
 
-    public async Task<BattleStateDto> PlayCardAsync(int battleId, PlayCardRequestDto request)
+    public Task<BattleStateDto> RollCombatDiceAsync(int battleId, RollCombatDiceRequest request) =>
+        ExecuteBattleActionAsync(battleId, async () =>
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            var (battle, battleDeck, _, enemy) = await LoadBattleAsync(battleId);
+            if (request.Keep is not { Length: 3 } || request.Keep.All(keep => keep))
+                throw new DomainException(ErrorCodes.ValidationError, "Choose which of the three dice to keep and roll at least one.");
+            if (battle.Status != GameSessionStatus.InProgress || battle.CurrentTurn != TurnType.Player ||
+                battle.DiceConsumed || battle.DiceRollsRemaining <= 0)
+                throw new DomainException(ErrorCodes.Conflict, "Dice cannot be rolled now.");
+
+            var dice = battle.CombatDice.ToArray();
+            if (request.Keep.Where((keep, index) => keep && dice[index] == 0).Any())
+                throw new DomainException(ErrorCodes.ValidationError, "Roll the dice before keeping a die.");
+
+            for (var index = 0; index < dice.Length; index++)
+            {
+                if (request.Keep[index]) continue;
+                var roll = _diceEngine.Roll(DiceType.D6);
+                if (!roll.Success || roll.Data is null)
+                    throw new DomainException(roll.ErrorCode ?? EngineErrorCodes.InvalidDice, roll.Message);
+                dice[index] = roll.Data.BaseRoll;
+            }
+
+            battle.CombatDice = dice;
+            battle.DiceRollsRemaining--;
+            await _battleRepository.UpdateAsync(battle);
+            return BattleStateDto.FromDomain(battle, battleDeck, enemy.Health, enemy.Name);
+        });
+
+    public Task<BattleStateDto> PlayCardAsync(int battleId, PlayCardRequestDto request) =>
+        ExecuteBattleActionAsync(battleId, () => PlayCardCoreAsync(battleId, request));
+
+    private async Task<BattleStateDto> PlayCardCoreAsync(int battleId, PlayCardRequestDto request)
     {
         ArgumentNullException.ThrowIfNull(request);
         var (battle, battleDeck, player, enemy) = await LoadBattleAsync(battleId);
@@ -246,22 +285,50 @@ public class BattleService : IBattleService
         var state = BuildState(battle, battleDeck, enemy);
         var context = new BattleContext(player, enemy, state);
 
-        var result = _battleEngine.PlayCard(context, card);
+        var diceBonus = 0;
+        if (request.UseDice)
+        {
+            var dieIndex = card?.Card.EffectType switch
+            {
+                EffectType.Damage => 0,
+                EffectType.Healing => 1,
+                EffectType.Protect => 2,
+                _ => -1
+            };
+            if (dieIndex < 0 || battle.DiceConsumed || battle.CombatDice[dieIndex] == 0)
+                throw new DomainException(ErrorCodes.Conflict, "A matching dice bonus is not available.");
+            diceBonus = battle.CombatDice[dieIndex];
+        }
+
+        DnDGame.Domain.Engine.Common.EngineResult<BattleState> result;
+        if (card is not null) card.TemporaryDamageModifier += diceBonus;
+        try
+        {
+            result = _battleEngine.PlayCard(context, card);
+        }
+        finally
+        {
+            if (card is not null) card.TemporaryDamageModifier -= diceBonus;
+        }
         if (!result.Success || result.Data is null)
         {
             throw new DomainException(result.ErrorCode ?? EngineErrorCodes.InvalidAction, result.Message);
         }
 
+        if (diceBonus > 0) battle.DiceConsumed = true;
         ApplyState(battle, result.Data);
         ApplyState(battleDeck, result.Data);
         await AwardCombatExperienceAsync(battle, player, enemy);
         await _battleRepository.UpdateAsync(battle);
         await _battleDeckRepository.UpdateAsync(battleDeck);
 
-        return BattleStateDto.FromDomain(battle, battleDeck, enemy.Health);
+        return BattleStateDto.FromDomain(battle, battleDeck, enemy.Health, enemy.Name);
     }
 
-    public async Task<BattleStateDto> EndTurnAsync(int battleId)
+    public Task<BattleStateDto> EndTurnAsync(int battleId) =>
+        ExecuteBattleActionAsync(battleId, () => EndTurnCoreAsync(battleId));
+
+    private async Task<BattleStateDto> EndTurnCoreAsync(int battleId)
     {
         var (battle, battleDeck, player, enemy) = await LoadBattleAsync(battleId);
         if (battle.Status == GameSessionStatus.Abandoned)
@@ -276,21 +343,12 @@ public class BattleService : IBattleService
             throw new DomainException(endResult.ErrorCode ?? EngineErrorCodes.InvalidAction, endResult.Message);
         }
 
-        var finalState = endResult.Data;
-
-        // No separate "execute enemy turn" endpoint exists for the client to call,
-        // so if ending the player's turn hands play to the enemy, resolve the
-        // enemy's turn immediately in the same request.
-        if (finalState.BattleStatus == BattleStatus.EnemyTurn)
+        var finalState = ResolveEnemyTurn(player, enemy, endResult.Data);
+        if (finalState.TurnNumber != battle.CurrentRound)
         {
-            var enemyTurnContext = new BattleContext(player, enemy, finalState);
-            var enemyResult = _battleEngine.ExecuteEnemyTurn(enemyTurnContext);
-            if (!enemyResult.Success || enemyResult.Data is null)
-            {
-                throw new DomainException(enemyResult.ErrorCode ?? EngineErrorCodes.InvalidAction, enemyResult.Message);
-            }
-
-            finalState = enemyResult.Data;
+            battle.CombatDice = new int[3];
+            battle.DiceRollsRemaining = 3;
+            battle.DiceConsumed = false;
         }
 
         ApplyState(battle, finalState);
@@ -299,7 +357,33 @@ public class BattleService : IBattleService
         await _battleRepository.UpdateAsync(battle);
         await _battleDeckRepository.UpdateAsync(battleDeck);
 
-        return BattleStateDto.FromDomain(battle, battleDeck, enemy.Health);
+        return BattleStateDto.FromDomain(battle, battleDeck, enemy.Health, enemy.Name);
+    }
+
+    private BattleState ResolveEnemyTurn(PlayerCharacter player, Enemy enemy, BattleState state)
+    {
+        if (state.BattleStatus != BattleStatus.EnemyTurn) return state;
+
+        var result = _battleEngine.ExecuteEnemyTurn(new BattleContext(player, enemy, state));
+        if (!result.Success || result.Data is null)
+            throw new DomainException(result.ErrorCode ?? EngineErrorCodes.InvalidAction, result.Message);
+        return result.Data;
+    }
+
+    private static async Task<BattleStateDto> ExecuteBattleActionAsync(
+        int battleId, Func<Task<BattleStateDto>> action)
+    {
+        RequirePositiveId(battleId, "battleId");
+        var gate = BattleActionLocks[battleId % BattleActionLocks.Length];
+        await gate.WaitAsync();
+        try
+        {
+            return await action();
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
 
     public async Task<IReadOnlyList<BattleLogEntryDto>> GetBattleLogAsync(int battleId)

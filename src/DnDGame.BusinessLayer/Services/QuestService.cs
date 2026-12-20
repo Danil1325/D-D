@@ -311,7 +311,8 @@ public sealed class QuestService : IQuestService
             throw new DomainException(ErrorCodes.NotFound, $"No character was found for player {playerId}.");
         }
 
-        var sessions = await _gameSessionRepository.GetByCharacterIdAsync(character.Id);
+        var sessions = (await _gameSessionRepository.GetByCharacterIdAsync(character.Id))
+            .Where(session => !session.IsArenaSession).ToList();
         var inProgressSessionId = sessions.FirstOrDefault(s => s.Status == GameSessionStatus.InProgress)?.Id;
         if (inProgressSessionId.HasValue)
         {
