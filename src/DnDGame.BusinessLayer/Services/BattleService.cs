@@ -13,6 +13,7 @@ using DnDGame.Domain.Engine.Enums;
 using DnDGame.Domain.Engine.Dice;
 using DnDGame.Domain.Engine.Models;
 using DnDGame.Domain.Entities.Characters;
+using DnDGame.Domain.Entities.Cards;
 using DnDGame.Domain.Entities.Enemies;
 using DnDGame.Domain.Entities.Game;
 using DnDGame.Domain.Enums;
@@ -37,6 +38,7 @@ public class BattleService : IBattleService
     private readonly ILocationEncounterService _locationEncounterService;
     private readonly IAchievementService _achievementService;
     private readonly IDiceEngine _diceEngine;
+    private readonly ISkillService? _skills;
     private static readonly SemaphoreSlim[] BattleActionLocks = Enumerable.Range(0, 64)
         .Select(_ => new SemaphoreSlim(1, 1)).ToArray();
 
@@ -55,7 +57,7 @@ public class BattleService : IBattleService
         ICombatExperienceCalculator combatExperienceCalculator,
         ILocationEncounterService locationEncounterService,
         IAchievementService achievementService,
-        IDiceEngine? diceEngine = null)
+        IDiceEngine? diceEngine = null, ISkillService? skills = null)
     {
         _battleRepository = battleRepository;
         _battleDeckRepository = battleDeckRepository;
@@ -71,6 +73,7 @@ public class BattleService : IBattleService
         _combatExperienceCalculator = combatExperienceCalculator;
         _locationEncounterService = locationEncounterService;
         _achievementService = achievementService;
+        _skills = skills;
         _diceEngine = diceEngine ?? new DiceEngine(new CryptographicRandomNumberSource());
     }
 
@@ -94,16 +97,18 @@ public class BattleService : IBattleService
             throw new DomainException(ErrorCodes.Conflict, "This game session already has a battle in progress.");
         }
 
-        var node = await _storyNodeRepository.GetByIdAsync(session.CurrentNodeId);
-        if (node?.EnemyId is null)
+        var wave = session.IsArenaSession && request.TwoDice ? session.ExperienceRewardedBattleIds.Count : 0;
+        var enemyId = session.IsArenaSession ? ArenaActor.Opponent(session.ArenaLocationId, wave)
+            : (await _storyNodeRepository.GetByIdAsync(session.CurrentNodeId))?.EnemyId;
+        if (enemyId is null)
         {
             throw new DomainException(ErrorCodes.Conflict, "The current story node has no combat encounter.");
         }
 
-        var enemy = await _enemyRepository.GetByIdAsync(node.EnemyId.Value);
+        var enemy = await _enemyRepository.GetByIdAsync(enemyId.Value);
         if (enemy is null)
         {
-            throw new DomainException(ErrorCodes.NotFound, $"Enemy {node.EnemyId} was not found.");
+            throw new DomainException(ErrorCodes.NotFound, $"Enemy {enemyId} was not found.");
         }
 
         var player = await _characterRepository.GetByIdAsync(currentPlayerId);
@@ -118,8 +123,9 @@ public class BattleService : IBattleService
             throw new DomainException(ErrorCodes.NotFound, $"Deck {request.DeckId} was not found.");
         }
 
-        var (createdBattle, createdBattleDeck) = await CreateBattleAsync(session, player, enemy, deck, locationId: null);
-        return BattleStateDto.FromDomain(createdBattle, createdBattleDeck, enemy.Health, enemy.Name);
+        if (session.IsArenaSession && request.TwoDice) enemy = enemy.ForArena(wave);
+        var (createdBattle, createdBattleDeck) = await CreateBattleAsync(session, player, enemy, deck, locationId: null, twoDice: session.IsArenaSession && request.TwoDice);
+        return BattleStateDto.FromDomain(createdBattle, createdBattleDeck, enemy.Health, enemy.Name, player);
     }
 
     public async Task<BattleStateDto> StartLocationEncounterBattleAsync(StartLocationEncounterBattleRequestDto request)
@@ -174,7 +180,7 @@ public class BattleService : IBattleService
         }
 
         var (createdBattle, createdBattleDeck) = await CreateBattleAsync(session, player, enemy, deck, request.LocationId);
-        return BattleStateDto.FromDomain(createdBattle, createdBattleDeck, enemy.Health, enemy.Name);
+        return BattleStateDto.FromDomain(createdBattle, createdBattleDeck, enemy.Health, enemy.Name, player);
     }
 
     /// <summary>
@@ -185,16 +191,23 @@ public class BattleService : IBattleService
     /// correctly (see Battle.LocationId's remarks).
     /// </summary>
     private async Task<(Battle Battle, BattleDeck BattleDeck)> CreateBattleAsync(
-        GameSession session, PlayerCharacter player, Enemy enemy, Deck deck, LocationId? locationId)
+        GameSession session, PlayerCharacter player, Enemy enemy, Deck deck, LocationId? locationId, bool twoDice = false)
     {
+        var actor = twoDice ? ArenaActor.Snapshot(player) : null;
+        if (actor != null && _skills != null)
+        {
+            var tree = await _skills.GetSkillTreeForCurrentPlayerAsync();
+            actor = actor.WithSkills(tree.Skills.Where(skill => skill.IsUnlocked).Select(skill => skill.Category));
+        }
         var battleDeck = _deckEngine.CreateBattleDeck(deck);
 
         // Health/block/turn-number/RewardsGranted are reset by IBattleEngine.StartBattle
         // itself (from BattleContext.Player/Enemy) — only seed what it doesn't own.
         var initialState = new BattleState
         {
+            Arena = actor,
             PlayerEnergy = _playRules.MaxEnergyPerTurn,
-            PlayerMaxEnergy = _playRules.MaxEnergyPerTurn,
+            PlayerMaxEnergy = _playRules.MaxEnergyPerTurn + (actor?.EnergyBonus ?? 0),
             Hand = battleDeck.Hand,
             DrawPile = battleDeck.DrawPile,
             DiscardPile = battleDeck.DiscardPile,
@@ -215,6 +228,8 @@ public class BattleService : IBattleService
         {
             GameSessionId = session.Id,
             EnemyId = enemy.Id,
+            Wave = twoDice ? session.ExperienceRewardedBattleIds.Count : 0,
+            ArenaLocationId = session.ArenaLocationId,
             LocationId = locationId,
             StartedAt = DateTime.UtcNow
         };
@@ -232,18 +247,18 @@ public class BattleService : IBattleService
 
     public async Task<BattleStateDto> GetBattleStateAsync(int battleId)
     {
-        var (battle, battleDeck, _, enemy) = await LoadBattleAsync(battleId);
-        return BattleStateDto.FromDomain(battle, battleDeck, enemy.Health, enemy.Name);
+        var (battle, battleDeck, player, enemy) = await LoadBattleAsync(battleId);
+        return BattleStateDto.FromDomain(battle, battleDeck, enemy.Health, enemy.Name, player);
     }
 
     public Task<BattleStateDto> RollCombatDiceAsync(int battleId, RollCombatDiceRequest request) =>
         ExecuteBattleActionAsync(battleId, async () =>
         {
             ArgumentNullException.ThrowIfNull(request);
-            var (battle, battleDeck, _, enemy) = await LoadBattleAsync(battleId);
+            var (battle, battleDeck, player, enemy) = await LoadBattleAsync(battleId);
             if (request.Keep is not { Length: 3 } || request.Keep.All(keep => keep))
                 throw new DomainException(ErrorCodes.ValidationError, "Choose which of the three dice to keep and roll at least one.");
-            if (battle.Status != GameSessionStatus.InProgress || battle.CurrentTurn != TurnType.Player ||
+            if (battle.Arena != null || battle.Status != GameSessionStatus.InProgress || battle.CurrentTurn != TurnType.Player ||
                 battle.DiceConsumed || battle.DiceRollsRemaining <= 0)
                 throw new DomainException(ErrorCodes.Conflict, "Dice cannot be rolled now.");
 
@@ -263,7 +278,7 @@ public class BattleService : IBattleService
             battle.CombatDice = dice;
             battle.DiceRollsRemaining--;
             await _battleRepository.UpdateAsync(battle);
-            return BattleStateDto.FromDomain(battle, battleDeck, enemy.Health, enemy.Name);
+            return BattleStateDto.FromDomain(battle, battleDeck, enemy.Health, enemy.Name, player);
         });
 
     public Task<BattleStateDto> PlayCardAsync(int battleId, PlayCardRequestDto request) =>
@@ -288,6 +303,7 @@ public class BattleService : IBattleService
         var diceBonus = 0;
         if (request.UseDice)
         {
+            if (battle.Arena != null) throw new DomainException(ErrorCodes.Conflict, "Attack checks are automatic.");
             var dieIndex = card?.Card.EffectType switch
             {
                 EffectType.Damage => 0,
@@ -322,7 +338,7 @@ public class BattleService : IBattleService
         await _battleRepository.UpdateAsync(battle);
         await _battleDeckRepository.UpdateAsync(battleDeck);
 
-        return BattleStateDto.FromDomain(battle, battleDeck, enemy.Health, enemy.Name);
+        return BattleStateDto.FromDomain(battle, battleDeck, enemy.Health, enemy.Name, player);
     }
 
     public Task<BattleStateDto> EndTurnAsync(int battleId) =>
@@ -357,7 +373,7 @@ public class BattleService : IBattleService
         await _battleRepository.UpdateAsync(battle);
         await _battleDeckRepository.UpdateAsync(battleDeck);
 
-        return BattleStateDto.FromDomain(battle, battleDeck, enemy.Health, enemy.Name);
+        return BattleStateDto.FromDomain(battle, battleDeck, enemy.Health, enemy.Name, player);
     }
 
     private BattleState ResolveEnemyTurn(PlayerCharacter player, Enemy enemy, BattleState state)
@@ -430,6 +446,7 @@ public class BattleService : IBattleService
             throw new DomainException(ErrorCodes.NotFound, $"Enemy {battle.EnemyId} was not found.");
         }
 
+        if (battle.Arena != null) enemy = enemy.ForArena(battle.Wave);
         return (battle, battleDeck, player, enemy);
     }
 
@@ -450,7 +467,36 @@ public class BattleService : IBattleService
         if (session is null)
             throw new DomainException(ErrorCodes.NotFound, "The battle session was not found.");
 
+        var previousLevel = player.Level;
         var reward = _combatExperienceCalculator.CalculateAndAward(battle, enemy, session, player);
+        if (reward.WasGranted && battle.Arena != null)
+        {
+            battle.XpReward = reward.ExperienceGained;
+            battle.LevelUp = player.Level > previousLevel;
+            battle.GoldReward = 50 + Math.Min(battle.Wave, 10) * 5;
+            player.Gold += battle.GoldReward;
+            var deck = await _battleDeckRepository.GetByBattleIdAsync(battle.Id);
+            if (deck?.Deck != null)
+            {
+                var attacks = deck.Deck.Cards.Where(card => card.EffectType == EffectType.Damage)
+                    .OrderBy(card => card.BaseDamage).ToList();
+                if (attacks.Count > 0)
+                {
+                    var original = attacks[0];
+                    var upgrade = new Card
+                    {
+                        Id = original.Id, Name = original.Name.TrimEnd('+') + "+",
+                        BaseCost = original.BaseCost, BaseDamage = original.BaseDamage + 1,
+                        EffectType = original.EffectType, TargetType = original.TargetType, CardType = original.CardType,
+                        Description = $"Deal {original.BaseDamage + 1} base damage."
+                    };
+                    deck.Deck.Cards.Remove(original);
+                    deck.Deck.Cards.Add(upgrade);
+                    battle.CardReward = upgrade.Name;
+                    await _deckRepository.UpdateAsync(deck.Deck);
+                }
+            }
+        }
         if (reward.WasGranted || reward.RepeatedSummon)
         {
             await _characterRepository.UpdateAsync(player);
@@ -460,6 +506,9 @@ public class BattleService : IBattleService
 
     private static BattleState BuildState(Battle battle, BattleDeck battleDeck, Enemy enemy) => new()
     {
+        FirstTurn = battle.FirstTurn,
+        LastCheck = battle.LastCheck,
+        Arena = battle.Arena,
         PlayerHealth = battle.PlayerCurrentHealth,
         PlayerMaxHealth = battle.PlayerMaxHealth,
         PlayerEnergy = battle.CurrentPlayerEnergy,
@@ -481,6 +530,9 @@ public class BattleService : IBattleService
 
     private static void ApplyState(Battle battle, BattleState state)
     {
+        battle.FirstTurn = state.FirstTurn;
+        battle.LastCheck = state.LastCheck;
+        battle.Arena = state.Arena;
         battle.PlayerCurrentHealth = state.PlayerHealth;
         battle.PlayerMaxHealth = state.PlayerMaxHealth;
         battle.CurrentPlayerEnergy = state.PlayerEnergy;

@@ -21,6 +21,15 @@ public class BattleState
     public int EnemyMaxHealth { get; set; }
     public int EnemyBlock { get; set; }
 
+    public ArenaActor? Arena { get; set; }
+    public DiceCheck? LastCheck { get; set; }
+    public TurnType FirstTurn { get; set; } = TurnType.Player;
+    public bool Knockout => PlayerHealth <= 0 || EnemyHealth <= 0;
+
+    public int Bonus(string type, EffectTarget target) => ActiveEffects
+        .Where(e => !e.IsExpired && e.Type == type && e.Target == target)
+        .Sum(e => e.Value * e.StackCount);
+
     public int TurnNumber { get; set; } = 1;
     public TurnType CurrentTurn { get; set; } = TurnType.Player;
     public BattleStatus BattleStatus { get; set; } = BattleStatus.PlayerTurn;

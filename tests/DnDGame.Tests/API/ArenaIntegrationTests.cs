@@ -47,6 +47,111 @@ public class ArenaIntegrationTests
         finally { services.GetRequiredService<IHttpContextAccessor>().HttpContext = null; }
     }
 
+    [Theory]
+    [InlineData(1, 1, 7, "Smite")]
+    [InlineData(2, 2, 19, "Heavy Strike")]
+    [InlineData(3, 6, 1, "Fireball")]
+    [InlineData(4, 7, 4, "Crescendo")]
+    public async Task Arena_RestoresActiveBattleAndGear(int role, int location, int enemy, string card)
+    {
+        using var provider = Build();
+        using var scope = provider.CreateScope();
+        var services = scope.ServiceProvider;
+        var store = services.GetRequiredService<InMemoryGameDataStore>();
+        store.Accounts.Add(new Account { Id = 42, Username = "Hero" });
+        SignIn(services, 42);
+        var file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+        try
+        {
+            var arena = services.GetRequiredService<ArenaService>();
+            var state = await arena.StartAsync(42, new ArenaStartRequest
+                { RulesVersion = 2, ClassId = role, ArenaLocationId = location });
+            Assert.Equal(enemy, state.EnemyId);
+            Assert.Single(arena.GetSaves(42));
+            Assert.Empty(arena.GetSaves(43));
+            var weapon = store.ShopItems.First(i => i.Category == ShopItemCategory.Weapons);
+            await Assert.ThrowsAsync<DomainException>(() => arena.UseItemAsync(state.Id, weapon.Id));
+            store.CharacterInventoryEntries.Add(new() { PlayerId = store.Characters.Single().Id, ShopItemId = weapon.Id, Quantity = 1 });
+            await arena.UseItemAsync(state.Id, weapon.Id);
+            var battle = store.Battles.Single();
+            battle.ActiveEffects.Add(new DnDGame.Domain.Engine.Effects.BurnEffect(2, 2, DnDGame.Domain.Engine.Enums.EffectTarget.Enemy));
+            var profiles = new JsonPlayerProfileStore(file);
+            profiles.Save(store);
+            using var restarted = Build();
+            var restored = restarted.GetRequiredService<InMemoryGameDataStore>();
+            profiles.Load(restored);
+            var saved = restored.Battles.Single();
+            Assert.Equal(2, saved.Arena!.WeaponBonus);
+            Assert.Equal(2, saved.ActiveEffects.Single().Duration);
+            Assert.Equal(battle.BattleLog.Last().Id, saved.BattleLog.Last().Id);
+            var deck = restored.BattleDecks.Single();
+            Assert.Contains(deck.Deck.Cards, c => c.Name == card);
+            Assert.Equal(state.Hand.Select(c => c.InstanceId), deck.Hand.Select(c => c.InstanceId));
+            Assert.True(restored.GetNextBattleId() > state.Id);
+            using var reload = restarted.CreateScope();
+            SignIn(reload.ServiceProvider, 42);
+            var resumed = await reload.ServiceProvider.GetRequiredService<IBattleService>().EndTurnAsync(state.Id);
+            Assert.True(resumed.EnemyCurrentHealth < state.EnemyCurrentHealth);
+            Assert.Equal(state.Hero!.Name, resumed.Hero!.Name);
+        }
+        finally
+        {
+            File.Delete(file);
+            services.GetRequiredService<IHttpContextAccessor>().HttpContext = null;
+        }
+    }
+
+    [Fact]
+    public async Task Arena_ConsumesOnlyUsefulPotions_AndRewardsOnce()
+    {
+        using var provider = Build();
+        using var scope = provider.CreateScope();
+        var services = scope.ServiceProvider;
+        var store = services.GetRequiredService<InMemoryGameDataStore>();
+        store.Accounts.Add(new Account { Id = 42, Username = "Hero" });
+        SignIn(services, 42);
+        try
+        {
+            var arena = services.GetRequiredService<ArenaService>();
+            var battles = services.GetRequiredService<IBattleService>();
+            var request = new ArenaStartRequest { RulesVersion = 2, ArenaLocationId = 7 };
+            request.ReplaceBattleId = (await arena.StartAsync(42, request)).Id;
+            var state = await arena.StartAsync(42, request);
+            Assert.NotEqual(request.ReplaceBattleId, state.Id);
+            Assert.Equal(state.Id, (await arena.StartAsync(42, request)).Id);
+            var player = store.Characters.Single();
+            var gold = player.Gold;
+            var potion = store.ShopItems.First(i => i.Code.Contains("healing"));
+            store.CharacterInventoryEntries.Add(new() { PlayerId = player.Id, ShopItemId = potion.Id, Quantity = 1 });
+            await Assert.ThrowsAsync<DomainException>(() => arena.UseItemAsync(state.Id, potion.Id));
+            Assert.Equal(1, store.CharacterInventoryEntries.Single().Quantity);
+            var battle = store.Battles.Single(b => b.Id == state.Id);
+            battle.PlayerCurrentHealth--;
+            Assert.Equal(state.PlayerMaxHealth, (await arena.UseItemAsync(state.Id, potion.Id)).PlayerCurrentHealth);
+            Assert.Equal(0, store.CharacterInventoryEntries.Single().Quantity);
+            battle.EnemyCurrentHealth = 1;
+            battle.ActiveEffects.Add(new DnDGame.Domain.Engine.Effects.BurnEffect(2, 2, DnDGame.Domain.Engine.Enums.EffectTarget.Enemy));
+            var victory = await battles.EndTurnAsync(state.Id);
+            Assert.True(victory.RewardsGranted);
+            Assert.True(victory.XpReward > 0);
+            Assert.NotNull(victory.CardReward);
+            Assert.Empty(arena.GetSaves(42));
+            await battles.GetBattleStateAsync(state.Id);
+            Assert.Equal(gold + 50, player.Gold);
+            player.SkillPoints = 3;
+            var skills = services.GetRequiredService<ISkillService>();
+            var tree = await skills.GetSkillTreeForCurrentPlayerAsync();
+            var talent = tree.Skills.First();
+            var updated = await skills.UnlockSkillForCurrentPlayerAsync(talent.Id);
+            Assert.Equal(3 - talent.Cost, updated.AvailableSkillPoints);
+            var next = await arena.StartAsync(42, request);
+            Assert.Equal(7, next.EnemyId);
+            Assert.Equal(ArenaActor.Snapshot(player).WithSkills([talent.Category]),
+                store.Battles.Single(b => b.Id == next.Id).Arena);
+        }
+        finally { services.GetRequiredService<IHttpContextAccessor>().HttpContext = null; }
+    }
+
     private static ServiceProvider Build()
     {
         var services = new ServiceCollection();
@@ -153,6 +258,80 @@ public class ArenaIntegrationTests
                 () => battles.RollCombatDiceAsync(state.Id, new RollCombatDiceRequest()));
         }
         finally { services.GetRequiredService<IHttpContextAccessor>().HttpContext = null; }
+    }
+
+    [Fact]
+    public async Task ArenaMapsKeepSeparateBattlesWithoutCampaignProgress()
+    {
+        using var provider = Build();
+        using var scope = provider.CreateScope();
+        var services = scope.ServiceProvider;
+        var store = services.GetRequiredService<InMemoryGameDataStore>();
+        store.Accounts.Add(new Account { Id = 42, Username = "Hero" });
+        SignIn(services, 42);
+        try
+        {
+            var arena = services.GetRequiredService<ArenaService>();
+            Task<BattleStateDto> Start(int location) => arena.StartAsync(42,
+                new ArenaStartRequest { ArenaLocationId = location, RulesVersion = 2 });
+            await Assert.ThrowsAsync<DomainException>(() => Start(99));
+            var woods = await Start(7);
+            var peaks = await Start(6);
+            Assert.Equal(7, woods.ArenaLocationId);
+            Assert.Equal(6, peaks.ArenaLocationId);
+            Assert.Null(woods.LocationId);
+            Assert.NotEqual(woods.Id, peaks.Id);
+            Assert.Equal(woods.Id, (await Start(7)).Id);
+            Assert.Single(store.Characters);
+            Assert.Empty(store.ScenarioProgresses);
+        }
+        finally { services.GetRequiredService<IHttpContextAccessor>().HttpContext = null; }
+    }
+
+    [Fact]
+    public async Task StandaloneArenaResolvesChecksWithoutStoryNodes()
+    {
+        using var provider = Build();
+        using var scope = provider.CreateScope();
+        var services = scope.ServiceProvider;
+        var store = services.GetRequiredService<InMemoryGameDataStore>();
+        store.StoryNodes.Clear();
+        store.Accounts.Add(new Account { Id = 42, Username = "Hero" });
+        SignIn(services, 42);
+        try
+        {
+            var arena = services.GetRequiredService<ArenaService>();
+            var battles = services.GetRequiredService<IBattleService>();
+            var state = await arena.StartAsync(42, new ArenaStartRequest { RulesVersion = 2 });
+            Assert.Equal("Goblin", state.EnemyName);
+            Assert.Equal(2, state.RulesVersion);
+            Assert.Empty(store.ScenarioProgresses);
+            Assert.Equal(state.Id, (await arena.GetActiveAsync(42))!.Id);
+            var deck = store.BattleDecks.Single(d => d.BattleId == state.Id);
+            if (!state.AvailableActions.Any(a => a.Difficulty != null))
+            {
+                var card = deck.DrawPile.First(c => c.Card.EffectType == EffectType.Damage);
+                deck.DrawPile.Remove(card);
+                deck.Hand.Add(card);
+                state = await battles.GetBattleStateAsync(state.Id);
+            }
+            var attack = state.AvailableActions.First(a => a.CanPlay && a.Difficulty == 8);
+            var result = await battles.PlayCardAsync(state.Id, new PlayCardRequestDto { CardInstanceId = attack.CardInstanceId });
+            Assert.NotNull(result.LastCheck);
+            Assert.DoesNotContain(result.Hand, c => c.InstanceId == attack.CardInstanceId);
+            Assert.Empty(store.ScenarioProgresses);
+        }
+        finally { services.GetRequiredService<IHttpContextAccessor>().HttpContext = null; }
+    }
+
+    [Theory]
+    [InlineData(1, 1, CheckOutcome.Failure)]
+    [InlineData(2, 3, CheckOutcome.Success)]
+    [InlineData(6, 6, CheckOutcome.Critical)]
+    public void AttackChecksUseStrengthAndTalentBonus(int first, int second, CheckOutcome expected)
+    {
+        var check = new ArenaActor(14, 1).Resolve(first, second, 0);
+        Assert.Equal(expected, check.Outcome);
     }
 
     [Fact]

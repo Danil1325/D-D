@@ -1,6 +1,7 @@
 using DnDGame.Domain.Engine.Battle;
 using DnDGame.Domain.Engine.Combat;
 using DnDGame.Domain.Engine.Common;
+using DnDGame.Domain.Engine.Dice;
 using DnDGame.Domain.Engine.Effects;
 using DnDGame.Domain.Engine.Enums;
 using DnDGame.Domain.Engine.Models;
@@ -21,10 +22,13 @@ public sealed class CardEngine : ICardEngine
 
     private readonly IDamageCalculator _damageCalculator;
 
-    public CardEngine(IDamageCalculator damageCalculator)
+    private readonly IRandomNumberSource _random;
+
+    public CardEngine(IDamageCalculator damageCalculator, IRandomNumberSource? random = null)
     {
         ArgumentNullException.ThrowIfNull(damageCalculator);
         _damageCalculator = damageCalculator;
+        _random = random ?? new CryptographicRandomNumberSource();
     }
 
     public EngineResult<BattleState> PlayCard(BattleContext battleContext, CardInstance card)
@@ -40,7 +44,14 @@ public sealed class CardEngine : ICardEngine
             return failure;
         }
 
-        var damageResult = ResolveDamage(battleContext, card);
+        DiceCheck? check = null;
+        if (battleState.Arena is { } actor && card.Card.EffectType == EffectType.Damage)
+        {
+            check = actor.Resolve(_random.Next(1, 7), _random.Next(1, 7),
+                battleState.Bonus(StrengthEffect.EffectType, EffectTarget.Player));
+        }
+        var damageResult = check?.Outcome == CheckOutcome.Failure ? null
+            : ResolveDamage(battleContext, card, check?.Outcome == CheckOutcome.Critical);
         if (damageResult is not null && !damageResult.Success)
         {
             return EngineResult<BattleState>.Fail(
@@ -51,15 +62,24 @@ public sealed class CardEngine : ICardEngine
         var cost = card.GetEffectiveCost();
         battleState.PlayerEnergy -= cost;
         battleState.Hand.Remove(card);
-        battleState.DiscardPile.Add(card);
+        if (check != null)
+        {
+            battleState.LastCheck = check;
+            battleState.BattleLog.Add(new BattleLogEntry(battleState.TurnNumber, "Player", "CheckResolved",
+                card: card.Card.Name, result: $"{check.First} + {check.Second} + ({check.Modifier}) vs DC {check.Difficulty}: {check.Outcome}"));
+        }
 
-        var description = ApplyEffect(battleState, card, damageResult?.Data);
+        if (battleState.Arena == null) battleState.DiscardPile.Add(card);
+        var description = check?.Outcome == CheckOutcome.Failure ? "Missed."
+            : ApplyEffect(battleState, card, damageResult?.Data);
+        if (battleState.Arena != null) battleState.DiscardPile.Add(card);
 
         battleState.BattleLog.Add(new BattleLogEntry(
             battleState.TurnNumber,
             actor: "Player",
             action: "Played",
             card: card.Card.Name,
+            damage: damageResult?.Data?.FinalDamage,
             effects: [description],
             result: description));
 
@@ -107,7 +127,7 @@ public sealed class CardEngine : ICardEngine
         return null;
     }
 
-    private EngineResult<DamageResult>? ResolveDamage(BattleContext battleContext, CardInstance card)
+    private EngineResult<DamageResult>? ResolveDamage(BattleContext battleContext, CardInstance card, bool critical)
     {
         if (card.Card.EffectType != EffectType.Damage)
         {
@@ -121,14 +141,19 @@ public sealed class CardEngine : ICardEngine
         // theirs. Defense only applies when the target is the enemy — the player
         // has no Defense attribute (see PlayerCharacter), so a self/ally-targeted
         // card (friendly fire, self-harm effects) applies none.
+        var bonus = battleState.Bonus(StrengthEffect.EffectType, EffectTarget.Player);
+        var power = battleState.Arena?.Modifier(bonus) ?? battleContext.Player.Strength + bonus;
+        var defense = battleContext.Enemy.Defense;
+        if (battleState.Arena != null) defense /= 4;
         return _damageCalculator.Calculate(new DamageRequest(
-            baseDamage: card.GetEffectiveDamage(),
-            strength: battleContext.Player.Strength,
-            defense: targetsPlayer ? 0 : battleContext.Enemy.Defense,
+            baseDamage: card.GetEffectiveDamage() + (critical ? card.GetEffectiveDamage() / 2 : 0),
+            strength: power + (battleState.Arena?.AttackBonus ?? 0) + (battleState.Arena?.WeaponBonus ?? 0),
+            buffModifiers: [battleState.Bonus(VulnerableEffect.EffectType, targetsPlayer ? EffectTarget.Player : EffectTarget.Enemy)],
+            defense: targetsPlayer ? 0 : defense,
             block: targetsPlayer ? battleState.PlayerBlock : battleState.EnemyBlock));
     }
 
-    private static string ApplyEffect(BattleState battleState, CardInstance card, DamageResult? damageResult)
+    private string ApplyEffect(BattleState battleState, CardInstance card, DamageResult? damageResult)
     {
         var magnitude = Math.Max(1, card.GetEffectiveDamage());
 
@@ -152,7 +177,7 @@ public sealed class CardEngine : ICardEngine
                 return $"Dealt {damageResult.FinalDamage} damage to the enemy.";
 
             case EffectType.Healing:
-                var healing = Math.Min(magnitude, Math.Max(0, battleState.PlayerMaxHealth - battleState.PlayerHealth));
+                var healing = Math.Min(magnitude + (battleState.Arena?.HealingBonus ?? 0) + (battleState.Arena?.CharmBonus ?? 0), Math.Max(0, battleState.PlayerMaxHealth - battleState.PlayerHealth));
                 battleState.PlayerHealth += healing;
                 return $"Healed the player for {healing}.";
 
@@ -200,7 +225,7 @@ public sealed class CardEngine : ICardEngine
             : new PoisonEffect(magnitude, DefaultEffectDuration, EffectTarget.Enemy);
     }
 
-    private static int DrawUpTo(BattleState battleState, int count)
+    private int DrawUpTo(BattleState battleState, int count)
     {
         var drawn = 0;
 
@@ -238,7 +263,7 @@ public sealed class CardEngine : ICardEngine
         return cardsToDiscard.Count;
     }
 
-    private static void ReshuffleDiscardPile(BattleState battleState)
+    private void ReshuffleDiscardPile(BattleState battleState)
     {
         while (battleState.DiscardPile.Count > 0)
         {
@@ -250,11 +275,11 @@ public sealed class CardEngine : ICardEngine
         Shuffle(battleState.DrawPile);
     }
 
-    private static void Shuffle(IList<CardInstance> cards)
+    private void Shuffle(IList<CardInstance> cards)
     {
         for (var i = cards.Count - 1; i > 0; i--)
         {
-            var randomIndex = Random.Shared.Next(0, i + 1);
+            var randomIndex = _random.Next(0, i + 1);
             (cards[i], cards[randomIndex]) = (cards[randomIndex], cards[i]);
         }
     }

@@ -79,7 +79,10 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
 builder.Services.AddAuthorization();
 
 // Lets controllers be found and routed to automatically.
-builder.Services.AddControllers();
+builder.Services.AddControllers(options => options.Filters.Add<ProfileSaveFilter>());
+builder.Services.AddSingleton(new DnDGame.MockData.JsonPlayerProfileStore(
+    builder.Configuration["Arena:ProfilePath"] ?? Path.Combine(
+    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TheCrownOfAsh", "arena-profiles.json")));
 
 // These two together generate the Swagger/OpenAPI page you can browse to in a
 // dev environment (e.g. https://localhost:xxxx/swagger) to see and try every
@@ -119,6 +122,8 @@ builder.Services.AddMockData();
 builder.Services.AddScenarioServices();
 
 var app = builder.Build();
+app.Services.GetRequiredService<DnDGame.MockData.JsonPlayerProfileStore>()
+    .Load(app.Services.GetRequiredService<DnDGame.MockData.InMemoryGameDataStore>());
 
 // --- Configure the HTTP request pipeline (middleware) ---
 

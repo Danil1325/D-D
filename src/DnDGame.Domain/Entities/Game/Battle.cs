@@ -1,6 +1,7 @@
 namespace DnDGame.Domain.Entities.Game;
 
 using DnDGame.Domain.Common;
+using DnDGame.Domain.Engine.Battle;
 using DnDGame.Domain.Engine.Enums;
 using DnDGame.Domain.Engine.Models;
 using DnDGame.Domain.Entities.Enemies;
@@ -135,6 +136,28 @@ public class Battle : BaseEntity
     /// </summary>
     public TurnType CurrentTurn { get; set; } = TurnType.Player;
 
+    public int? ArenaLocationId { get; set; }
+    public int?[] Equipment { get; set; } = new int?[4];
+
+    public void SetEquipment(int slot, int? item)
+    {
+        Equipment[slot] = item;
+        if (Arena != null) Arena = Arena with
+        {
+            WeaponBonus = Equipment[0].HasValue ? 2 : 0,
+            ArmorBonus = Equipment[1].HasValue ? 2 : 0,
+            CharmBonus = Equipment.Skip(2).Count(id => id.HasValue) * 2
+        };
+    }
+
+    public int GoldReward { get; set; }
+    public int XpReward { get; set; }
+    public string? CardReward { get; set; }
+    public bool LevelUp { get; set; }
+    public int Wave { get; set; }
+    public ArenaActor? Arena { get; set; }
+    public DiceCheck? LastCheck { get; set; }
+    public TurnType FirstTurn { get; set; } = TurnType.Player;
     public int[] CombatDice { get; set; } = new int[3];
     public int DiceRollsRemaining { get; set; } = 3;
     public bool DiceConsumed { get; set; }

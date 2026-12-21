@@ -10,6 +10,7 @@ namespace DnDGame.Domain.Entities.Game;
 public class GameSession : BaseEntity
 {
     public bool IsArenaSession { get; set; }
+    public int? ArenaLocationId { get; set; }
 
     /// <summary>Battle IDs whose EXP reward has already been processed in this session.</summary>
     public HashSet<int> ExperienceRewardedBattleIds { get; set; } = new();

@@ -17,6 +17,15 @@ public class Enemy : BaseEntity
     public string Description { get; set; } = string.Empty;
     public string ImagePath { get; set; } = string.Empty;
 
+    public Enemy ForArena(int wave)
+    {
+        var opponent = (Enemy)MemberwiseClone();
+        opponent.Health = 20 + Health / 2 + Math.Min(wave, 10) * 2;
+        opponent.DamageAmount = Math.Clamp(DamageAmount / 2 + 2, 3, 5);
+        opponent.AttackBonus = Math.Min(wave / 3, 2);
+        return opponent;
+    }
+
     public int Health { get; set; }
 
     /// <summary>The difficulty value a player's attack roll must meet or beat to hit this enemy.</summary>

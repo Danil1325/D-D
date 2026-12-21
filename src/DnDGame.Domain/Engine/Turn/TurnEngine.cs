@@ -46,10 +46,12 @@ public sealed class TurnEngine : ITurnEngine
 
         battleState.CurrentTurn = TurnType.Player;
         battleState.BattleStatus = BattleStatus.PlayerTurn;
-        battleState.PlayerEnergy = battleState.PlayerMaxEnergy;
-        battleState.PlayerBlock = 0;
-
         _effectEngine.ApplyStartOfTurnEffects(battleState, TurnType.Player);
+        if (battleState.Knockout) return Succeed(battleState);
+        battleState.LastCheck = null;
+        battleState.PlayerEnergy = battleState.PlayerMaxEnergy;
+        battleState.PlayerBlock = (battleState.Arena?.BlockBonus ?? 0) + (battleState.Arena?.ArmorBonus ?? 0);
+
         _deckEngine.DrawCardsForPlayerTurn(battleState);
 
         return Succeed(battleState);
@@ -87,6 +89,7 @@ public sealed class TurnEngine : ITurnEngine
         battleState.CurrentTurn = TurnType.Enemy;
         battleState.BattleStatus = BattleStatus.EnemyTurn;
 
+        if (battleState.Arena != null) battleState.EnemyBlock = 0;
         _effectEngine.ApplyStartOfTurnEffects(battleState, TurnType.Enemy);
 
         return Succeed(battleState);
@@ -120,12 +123,12 @@ public sealed class TurnEngine : ITurnEngine
             return failure;
         }
 
+        if (battleState.CurrentTurn != battleState.FirstTurn) battleState.TurnNumber++;
         if (battleState.CurrentTurn == TurnType.Player)
         {
             return StartEnemyTurn(battleState);
         }
 
-        battleState.TurnNumber++;
         return StartPlayerTurn(battleState);
     }
 

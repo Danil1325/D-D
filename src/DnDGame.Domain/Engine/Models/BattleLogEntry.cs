@@ -8,6 +8,13 @@ namespace DnDGame.Domain.Engine.Models;
 /// </summary>
 public sealed class BattleLogEntry
 {
+    [System.Text.Json.Serialization.JsonConstructor]
+    private BattleLogEntry(Guid id, int turnNumber, string actor, string action, string? card,
+        DiceResult? diceResult, int? damage, int? healing, IReadOnlyList<string> effects,
+        string? result, DateTimeOffset timestamp)
+        : this(turnNumber, actor, action, card, diceResult, damage, healing, effects, result, timestamp)
+        => Id = id;
+
     public BattleLogEntry(
         int turnNumber,
         string actor,

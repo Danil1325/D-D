@@ -33,6 +33,15 @@ public class MockCharacterInventoryRepository : ICharacterInventoryRepository
 
     public Task UpdateAsync(CharacterInventoryEntry entry)
     {
+        if (entry.Quantity == 0)
+        {
+            var sessions = _store.GameSessions.Where(s => s.CharacterId == entry.PlayerId).Select(s => s.Id).ToHashSet();
+            foreach (var battle in _store.Battles.Where(b => sessions.Contains(b.GameSessionId)))
+            {
+                var slot = Array.IndexOf(battle.Equipment, (int?)entry.ShopItemId);
+                if (slot >= 0) battle.SetEquipment(slot, null);
+            }
+        }
         return Task.CompletedTask;
     }
 }

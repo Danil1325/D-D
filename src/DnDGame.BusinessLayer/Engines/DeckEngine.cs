@@ -2,6 +2,7 @@ namespace DnDGame.BusinessLayer.Engines;
 
 using DnDGame.BusinessLayer.Engines.Interfaces;
 using DnDGame.Domain.Entities.Cards;
+using DnDGame.Domain.Engine.Dice;
 using DnDGame.Domain.Entities.Game;
 
 /// <summary>
@@ -11,15 +12,14 @@ using DnDGame.Domain.Entities.Game;
 /// </summary>
 public class DeckEngine : IDeckEngine
 {
-    private readonly Random _random;
+    private readonly IRandomNumberSource _random;
 
     /// <summary>
     /// Creates a new instance of DeckEngine.
-    /// Uses a new Random instance for shuffling operations.
     /// </summary>
-    public DeckEngine()
+    public DeckEngine(IRandomNumberSource? random = null)
     {
-        _random = new Random();
+        _random = random ?? new CryptographicRandomNumberSource();
     }
 
     /// <summary>
@@ -79,7 +79,7 @@ public class DeckEngine : IDeckEngine
         // Fisher-Yates shuffle algorithm
         for (int i = cards.Count - 1; i > 0; i--)
         {
-            int randomIndex = _random.Next(i + 1);
+            int randomIndex = _random.Next(0, i + 1);
 
             // Swap
             (cards[i], cards[randomIndex]) = (cards[randomIndex], cards[i]);

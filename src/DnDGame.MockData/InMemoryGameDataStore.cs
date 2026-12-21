@@ -125,6 +125,10 @@ public class InMemoryGameDataStore
     public void SynchronizeRuntimeIdCounters()
     {
         _nextCharacterId = Math.Max(_nextCharacterId, Characters.Select(x => x.Id).DefaultIfEmpty().Max() + 1);
+        _nextGameSessionId = GameSessions.Select(s => s.Id).DefaultIfEmpty().Max() + 1;
+        _nextDeckId = Decks.Select(d => d.Id).DefaultIfEmpty().Max() + 1;
+        _nextBattleDeckId = BattleDecks.Select(d => d.Id).DefaultIfEmpty().Max() + 1;
+        _nextBattleId = Battles.Select(b => b.Id).Concat(GameSessions.SelectMany(s => s.ExperienceRewardedBattleIds)).DefaultIfEmpty().Max() + 1;
         _nextAccountId = Math.Max(_nextAccountId, Accounts.Select(x => x.Id).DefaultIfEmpty().Max() + 1);
     }
 }

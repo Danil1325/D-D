@@ -93,10 +93,12 @@ public sealed class BattleEngine : IBattleEngine
                 initiativeResult.ErrorCode ?? EngineErrorCodes.MissingCombatRule);
         }
 
+        battleContext.BattleState.FirstTurn = initiativeResult.Data.StartingTurn;
         var turnResult = initiativeResult.Data.StartingTurn == TurnType.Player
             ? _turnEngine.StartPlayerTurn(battleContext.BattleState)
             : _turnEngine.StartEnemyTurn(battleContext.BattleState);
 
+        if (turnResult.Success) CheckBattleStatus(battleContext);
         return turnResult.Success
             ? EngineResult<BattleState>.Ok(battleContext.BattleState)
             : EngineResult<BattleState>.Fail(turnResult.Message, turnResult.ErrorCode ?? EngineErrorCodes.InvalidAction);
@@ -202,12 +204,13 @@ public sealed class BattleEngine : IBattleEngine
         }
 
         CheckBattleStatus(battleContext);
-        if (CheckDefeat(battleContext.BattleState))
+        if (IsBattleFinished(battleContext.BattleState))
         {
             return EngineResult<BattleState>.Ok(battleContext.BattleState);
         }
 
         var turnResult = _turnEngine.EndEnemyTurn(battleContext.BattleState);
+        if (turnResult.Success) CheckBattleStatus(battleContext);
         return turnResult.Success
             ? EngineResult<BattleState>.Ok(battleContext.BattleState)
             : EngineResult<BattleState>.Fail(
@@ -277,7 +280,8 @@ public sealed class BattleEngine : IBattleEngine
             new DamageRequest(
                 baseDamage: battleContext.Enemy.DamageAmount,
                 strength: battleContext.Enemy.AttackBonus,
-                defense: 0,
+                defense: battleState.Bonus(DefenseUpEffect.EffectType, EffectTarget.Player),
+                debuffModifiers: [battleState.Bonus(WeakEffect.EffectType, EffectTarget.Enemy)],
                 block: battleState.PlayerBlock));
         if (!damageCalculation.Success || damageCalculation.Data is null)
         {
@@ -288,6 +292,7 @@ public sealed class BattleEngine : IBattleEngine
 
         var damageResult = damageCalculation.Data;
 
+        battleState.BattleLog.Add(new BattleLogEntry(battleState.TurnNumber, "Enemy", "Attack", damage: damageResult.FinalDamage, result: $"Dealt {damageResult.FinalDamage} damage."));
         battleState.PlayerBlock = damageResult.RemainingBlock;
         battleState.PlayerHealth = Math.Max(0, battleState.PlayerHealth - damageResult.FinalDamage);
 
@@ -305,6 +310,7 @@ public sealed class BattleEngine : IBattleEngine
         }
 
         battleContext.BattleState.EnemyBlock += blockResult.Data;
+        battleContext.BattleState.BattleLog.Add(new BattleLogEntry(battleContext.BattleState.TurnNumber, "Enemy", "Defend", result: $"Gained {blockResult.Data} block."));
         return EngineResult<BattleState>.Ok(battleContext.BattleState);
     }
 
@@ -315,7 +321,7 @@ public sealed class BattleEngine : IBattleEngine
         battleState.BattleId = battleState.BattleId == Guid.Empty
             ? Guid.NewGuid()
             : battleState.BattleId;
-        battleState.PlayerHealth = battleContext.Player.CurrentHealth;
+        battleState.PlayerHealth = battleState.Arena is null ? battleContext.Player.CurrentHealth : battleContext.Player.MaxHealth;
         battleState.PlayerMaxHealth = battleContext.Player.MaxHealth;
         battleState.EnemyHealth = battleContext.Enemy.Health;
         battleState.EnemyMaxHealth = battleContext.Enemy.Health;

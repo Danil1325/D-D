@@ -11,6 +11,14 @@ namespace DnDGame.API.Controllers;
 [Route("api/arena")]
 public sealed class ArenaController(ArenaService arena) : ControllerBase
 {
+    [HttpPost("{battleId:int}/items/{itemId:int}")]
+    public async Task<ActionResult<BattleStateDto>> UseItem(int battleId, int itemId) =>
+        Ok(await arena.UseItemAsync(battleId, itemId));
+
+    [HttpGet("saves")]
+    public ActionResult<ArenaService.Save[]> Saves() =>
+        Ok(arena.GetSaves(int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!)));
+
     [HttpGet("active")]
     public async Task<ActionResult<BattleStateDto>> GetActive()
     {

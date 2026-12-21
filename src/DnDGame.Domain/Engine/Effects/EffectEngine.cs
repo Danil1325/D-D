@@ -22,7 +22,7 @@ public sealed class EffectEngine : IEffectEngine
         var target = ToEffectTarget(turn);
 
         foreach (var effect in battleState.ActiveEffects
-            .Where(e => IsDamageOverTime(e) && e.Target == target)
+            .Where(e => !e.IsExpired && IsDamageOverTime(e) && e.Target == target)
             .ToList())
         {
             var damage = effect.Value * effect.StackCount;

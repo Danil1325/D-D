@@ -88,6 +88,20 @@ public class TurnEngineTests
         Assert.Equal(BattleStatus.PlayerTurn, playerResult.Data!.BattleStatus);
     }
 
+    [Fact]
+    public void LethalPoisonPreventsDrawAndEnergyRefresh()
+    {
+        var state = CreateBattleState(playerEnergy: 1);
+        state.ActiveEffects.Add(new PoisonEffect(10, 1, EffectTarget.Player));
+        state.DrawPile.Add(new DnDGame.Domain.Entities.Cards.CardInstance());
+        var engine = new TurnEngine(new DeckEngine(), new HandEngine(), new EffectEngine());
+        engine.StartPlayerTurn(state);
+        Assert.Equal(0, state.PlayerHealth);
+        Assert.Equal(1, state.PlayerEnergy);
+        Assert.Empty(state.Hand);
+        Assert.Empty(state.ActiveEffects);
+    }
+
     private static BattleState CreateBattleState(
         int turnNumber = 1,
         int playerEnergy = 0,
@@ -95,6 +109,8 @@ public class TurnEngineTests
     {
         return new BattleState
         {
+            PlayerHealth = 10,
+            EnemyHealth = 10,
             TurnNumber = turnNumber,
             CurrentTurn = TurnType.Player,
             BattleStatus = BattleStatus.PlayerTurn,

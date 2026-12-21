@@ -8,6 +8,8 @@ namespace DnDGame.BusinessLayer.Dtos.Battles;
 /// </summary>
 public class StartBattleRequestDto
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool TwoDice { get; set; }
     public int GameSessionId { get; set; }
     public int DeckId { get; set; }
 }

@@ -37,12 +37,9 @@ public sealed class InitiativeEngine : IInitiativeEngine
         }
 
         var scores = scoresResult.Data;
-        if (scores.PlayerScore == scores.EnemyScore)
-        {
-            return MissingRule("No initiative tie-break rule has been configured.");
-        }
-
-        var startingTurn = scores.PlayerScore > scores.EnemyScore
+        var playerWinsTie = (scores.PlayerDiceResult ?? 0) <= (scores.EnemyDiceResult ?? 0);
+        var startingTurn = scores.PlayerScore > scores.EnemyScore ||
+            (scores.PlayerScore == scores.EnemyScore && playerWinsTie)
             ? TurnType.Player
             : TurnType.Enemy;
 

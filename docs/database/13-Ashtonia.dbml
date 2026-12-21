@@ -1,0 +1,553 @@
+Table auth.Accounts {
+  AccountId int [not null, increment]
+  Username nvarchar(120) [not null]
+  NormalizedUsername nvarchar(120) [not null]
+  Email nvarchar(320) [not null]
+  NormalizedEmail nvarchar(320) [not null]
+  PasswordHash nvarchar(2000) [not null]
+  CreatedAt datetime2(3) [not null, default: `SYSUTCDATETIME()`]
+  UpdatedAt datetime2(3) [not null, default: `SYSUTCDATETIME()`]
+  LastLoginAt datetime2(3) [null]
+  IsActive bit [not null, default: `1`]
+  Version rowversion [not null]
+  indexes {
+    AccountId [pk]
+    NormalizedUsername [unique]
+    NormalizedEmail [unique]
+  }
+}
+
+Table hero.Races {
+  RaceId int [not null]
+  Name nvarchar(120) [not null]
+  Description nvarchar(2000) [not null]
+  indexes {
+    RaceId [pk]
+    Name [unique]
+  }
+}
+
+Table hero.Classes {
+  ClassId int [not null]
+  Name nvarchar(120) [not null]
+  PrimaryAttribute varchar(48) [not null]
+  Description nvarchar(2000) [not null]
+  indexes {
+    ClassId [pk]
+    Name [unique]
+  }
+}
+
+Table hero.Ranges {
+  RaceId int [not null]
+  AttributeCode varchar(48) [not null]
+  MinValue int [not null]
+  MaxValue int [not null]
+  indexes {
+    (RaceId,AttributeCode) [pk]
+  }
+}
+
+Ref: hero.Ranges.RaceId > hero.Races.RaceId
+Table hero.Portraits {
+  RaceId int [not null]
+  ClassId int [not null]
+  AssetKey nvarchar(2000) [not null]
+  indexes {
+    (RaceId,ClassId) [pk]
+  }
+}
+
+Ref: hero.Portraits.RaceId > hero.Races.RaceId
+Ref: hero.Portraits.ClassId > hero.Classes.ClassId
+Table hero.Traits {
+  TraitId int [not null]
+  RaceId int [not null]
+  Name nvarchar(120) [not null]
+  Description nvarchar(2000) [not null]
+  IconKey nvarchar(2000) [not null]
+  indexes {
+    TraitId [pk]
+  }
+}
+
+Ref: hero.Traits.RaceId > hero.Races.RaceId
+Table hero.Features {
+  FeatureId int [not null]
+  ClassId int [not null]
+  Name nvarchar(120) [not null]
+  Description nvarchar(2000) [not null]
+  LevelAcquired int [not null]
+  indexes {
+    FeatureId [pk]
+  }
+}
+
+Ref: hero.Features.ClassId > hero.Classes.ClassId
+Table hero.Levels {
+  Level int [not null]
+  XpThreshold int [not null]
+  PointsGained int [not null]
+  indexes {
+    Level [pk]
+  }
+}
+
+Table hero.Characters {
+  CharacterId int [not null, increment]
+  AccountId int [not null]
+  Name nvarchar(120) [not null]
+  RaceId int [not null]
+  ClassId int [not null]
+  MaxHealth int [not null]
+  CurrentHealth int [not null]
+  Strength int [not null]
+  Dexterity int [not null]
+  Intelligence int [not null]
+  Charisma int [not null]
+  Level int [not null]
+  CurrentXp int [not null]
+  SkillPoints int [not null]
+  Gold int [not null]
+  CreatedAt datetime2(3) [not null, default: `SYSUTCDATETIME()`]
+  Version rowversion [not null]
+  indexes {
+    CharacterId [pk]
+    AccountId [unique]
+  }
+}
+
+Ref: auth.Accounts.AccountId - hero.Characters.AccountId
+Ref: hero.Characters.RaceId > hero.Races.RaceId
+Ref: hero.Characters.ClassId > hero.Classes.ClassId
+Ref: hero.Characters.Level > hero.Levels.Level
+Table hero.Talents {
+  TalentId int [not null]
+  Name nvarchar(120) [not null]
+  Description nvarchar(2000) [not null]
+  MinLevel int [not null]
+  AttributeCode varchar(48) [null]
+  BonusValue int [not null]
+  indexes {
+    TalentId [pk]
+  }
+}
+
+Table hero.CharacterTalents {
+  CharacterId int [not null]
+  TalentId int [not null]
+  AcquiredAtLevel int [not null]
+  indexes {
+    (CharacterId,TalentId) [pk]
+  }
+}
+
+Ref: hero.CharacterTalents.CharacterId > hero.Characters.CharacterId
+Ref: hero.CharacterTalents.TalentId > hero.Talents.TalentId
+Table hero.Skills {
+  SkillId int [not null]
+  Code varchar(180) [not null]
+  RaceId int [not null]
+  ClassId int [not null]
+  Name nvarchar(120) [not null]
+  Description nvarchar(2000) [not null]
+  IconKey nvarchar(2000) [not null]
+  Category int [not null]
+  Cost int [not null]
+  RequiredLevel int [not null]
+  MaxRank int [not null]
+  indexes {
+    SkillId [pk]
+    Code [unique]
+  }
+}
+
+Ref: hero.Skills.RaceId > hero.Races.RaceId
+Ref: hero.Skills.ClassId > hero.Classes.ClassId
+Table hero.Prerequisites {
+  SkillId int [not null]
+  RequiredSkillId int [not null]
+  indexes {
+    (SkillId,RequiredSkillId) [pk]
+  }
+}
+
+Ref: hero.Prerequisites.SkillId > hero.Skills.SkillId
+Ref: hero.Prerequisites.RequiredSkillId > hero.Skills.SkillId
+Table hero.Unlocks {
+  CharacterId int [not null]
+  SkillId int [not null]
+  CurrentRank int [not null]
+  UnlockedAt datetime2(3) [not null]
+  indexes {
+    (CharacterId,SkillId) [pk]
+  }
+}
+
+Ref: hero.Unlocks.CharacterId > hero.Characters.CharacterId
+Ref: hero.Unlocks.SkillId > hero.Skills.SkillId
+Table hero.Achievements {
+  AchievementId int [not null]
+  Code varchar(180) [not null]
+  Title nvarchar(120) [not null]
+  Description nvarchar(2000) [not null]
+  EventType int [not null]
+  TargetAmount int [not null]
+  indexes {
+    AchievementId [pk]
+    Code [unique]
+  }
+}
+
+Table hero.Progress {
+  CharacterId int [not null]
+  AchievementId int [not null]
+  CurrentAmount int [not null]
+  CompletedAt datetime2(3) [null]
+  indexes {
+    (CharacterId,AchievementId) [pk]
+  }
+}
+
+Ref: hero.Progress.CharacterId > hero.Characters.CharacterId
+Ref: hero.Progress.AchievementId > hero.Achievements.AchievementId
+Table hero.AchievementEvents {
+  CharacterId int [not null]
+  EventType int [not null]
+  EventKey varchar(180) [not null]
+  RecordedAt datetime2(3) [not null]
+  indexes {
+    (CharacterId,EventType,EventKey) [pk]
+  }
+}
+
+Ref: hero.AchievementEvents.CharacterId > hero.Characters.CharacterId
+Table world.Locations {
+  LocationId int [not null]
+  Name nvarchar(120) [not null]
+  BackgroundKey nvarchar(2000) [not null]
+  MinLevel int [not null]
+  MaxLevel int [not null]
+  IsSafe bit [not null, default: `0`]
+  indexes {
+    LocationId [pk]
+    Name [unique]
+  }
+}
+
+Table world.Enemies {
+  EnemyId int [not null]
+  Name nvarchar(120) [not null]
+  Family int [not null]
+  Tier int [not null]
+  Health int [not null]
+  Defense int [not null]
+  AttackBonus int [not null]
+  DamageAmount int [not null]
+  XpReward int [not null]
+  AbilityText nvarchar(2000) [not null]
+  ImageKey nvarchar(2000) [not null]
+  indexes {
+    EnemyId [pk]
+  }
+}
+
+Table world.Encounters {
+  LocationId int [not null]
+  Position int [not null]
+  EnemyId int [not null]
+  Weight int [not null]
+  Difficulty int [not null]
+  indexes {
+    (LocationId,Position) [pk]
+  }
+}
+
+Ref: world.Encounters.LocationId > world.Locations.LocationId
+Ref: world.Encounters.EnemyId > world.Enemies.EnemyId
+Table cards.Cards {
+  CardId int [not null]
+  Name nvarchar(120) [not null]
+  Description nvarchar(2000) [not null]
+  CardType int [not null]
+  Category int [not null]
+  Rarity int [not null]
+  BaseCost int [not null]
+  RequiredLevel int [not null]
+  RequiredClassId int [null]
+  AssetKey nvarchar(2000) [null]
+  IsActive bit [not null, default: `1`]
+  indexes {
+    CardId [pk]
+  }
+}
+
+Ref: cards.Cards.RequiredClassId > hero.Classes.ClassId
+Table cards.Effects {
+  CardId int [not null]
+  Position int [not null]
+  EffectCode varchar(48) [not null]
+  TargetCode varchar(48) [not null]
+  Magnitude int [not null]
+  Duration int [not null]
+  ScalingAttribute varchar(48) [null]
+  ConditionCode varchar(48) [null]
+  indexes {
+    (CardId,Position) [pk]
+  }
+}
+
+Ref: cards.Effects.CardId > cards.Cards.CardId
+Table cards.Starters {
+  ClassId int [not null]
+  CardId int [not null]
+  Quantity int [not null]
+  indexes {
+    (ClassId,CardId) [pk]
+  }
+}
+
+Ref: cards.Starters.ClassId > hero.Classes.ClassId
+Ref: cards.Starters.CardId > cards.Cards.CardId
+Table cards.Access {
+  CharacterId int [not null]
+  CardId int [not null]
+  VisibilityRule int [not null]
+  UnlockedAt datetime2(3) [null]
+  indexes {
+    (CharacterId,CardId) [pk]
+  }
+}
+
+Ref: cards.Access.CharacterId > hero.Characters.CharacterId
+Ref: cards.Access.CardId > cards.Cards.CardId
+Table cards.OwnedCards {
+  CopyId int [not null, increment]
+  CharacterId int [not null]
+  CardId int [not null]
+  UpgradeLevel int [not null, default: `0`]
+  DamageBonus int [not null]
+  indexes {
+    CopyId [pk]
+    (CharacterId,CopyId) [unique]
+  }
+}
+
+Ref: cards.OwnedCards.CharacterId > hero.Characters.CharacterId
+Ref: cards.OwnedCards.CardId > cards.Cards.CardId
+Table cards.Decks {
+  DeckId int [not null, increment]
+  CharacterId int [not null]
+  Name nvarchar(120) [not null]
+  Description nvarchar(2000) [not null]
+  Version rowversion [not null]
+  indexes {
+    DeckId [pk]
+    (CharacterId,Name) [unique]
+    (CharacterId,DeckId) [unique]
+  }
+}
+
+Ref: cards.Decks.CharacterId > hero.Characters.CharacterId
+Table cards.DeckCards {
+  CharacterId int [not null]
+  DeckId int [not null]
+  Position int [not null]
+  CopyId int [not null]
+  indexes {
+    (DeckId,Position) [pk]
+    (DeckId,CopyId) [unique]
+  }
+}
+
+Ref: cards.DeckCards.CharacterId > hero.Characters.CharacterId
+Ref: cards.DeckCards.(CharacterId,DeckId) > cards.Decks.(CharacterId,DeckId)
+Ref: cards.DeckCards.(CharacterId,CopyId) > cards.OwnedCards.(CharacterId,CopyId)
+Table market.Items {
+  ItemId int [not null]
+  Code varchar(180) [not null]
+  Name nvarchar(120) [not null]
+  Category int [not null]
+  AssetKey nvarchar(2000) [not null]
+  BuyPrice int [not null]
+  SellPrice int [not null]
+  Stackable bit [not null]
+  IsActive bit [not null, default: `1`]
+  indexes {
+    ItemId [pk]
+    Code [unique]
+  }
+}
+
+Table market.ItemEffects {
+  ItemId int [not null]
+  Position int [not null]
+  EffectCode varchar(48) [not null]
+  Magnitude int [not null]
+  indexes {
+    (ItemId,Position) [pk]
+  }
+}
+
+Ref: market.ItemEffects.ItemId > market.Items.ItemId
+Table market.Inventory {
+  CharacterId int [not null]
+  ItemId int [not null]
+  Quantity int [not null]
+  Version rowversion [not null]
+  indexes {
+    (CharacterId,ItemId) [pk]
+  }
+}
+
+Ref: market.Inventory.CharacterId > hero.Characters.CharacterId
+Ref: market.Inventory.ItemId > market.Items.ItemId
+Table market.Instances {
+  InstanceId uniqueidentifier [not null]
+  CharacterId int [not null]
+  ItemId int [not null]
+  indexes {
+    InstanceId [pk]
+    (CharacterId,ItemId,InstanceId) [unique]
+  }
+}
+
+Ref: market.Instances.(CharacterId,ItemId) > market.Inventory.(CharacterId,ItemId)
+Table market.Transactions {
+  TransactionId int [not null, increment]
+  CharacterId int [not null]
+  RequestId uniqueidentifier [not null]
+  Kind varchar(48) [not null]
+  BalanceBefore int [not null]
+  BalanceAfter int [not null]
+  CreatedAt datetime2(3) [not null, default: `SYSUTCDATETIME()`]
+  indexes {
+    TransactionId [pk]
+    (CharacterId,RequestId) [unique]
+  }
+}
+
+Ref: market.Transactions.CharacterId > hero.Characters.CharacterId
+Table market.Lines {
+  TransactionId int [not null]
+  ItemId int [not null]
+  Quantity int [not null]
+  UnitPrice int [not null]
+  indexes {
+    (TransactionId,ItemId) [pk]
+  }
+}
+
+Ref: market.Lines.TransactionId > market.Transactions.TransactionId
+Ref: market.Lines.ItemId > market.Items.ItemId
+Table combat.Sessions {
+  SessionId int [not null, increment]
+  CharacterId int [not null]
+  LocationId int [null]
+  StartedAt datetime2(3) [not null, default: `SYSUTCDATETIME()`]
+  Version rowversion [not null]
+  indexes {
+    SessionId [pk]
+    (CharacterId,LocationId) [unique]
+    (CharacterId,SessionId) [unique]
+  }
+}
+
+Ref: combat.Sessions.CharacterId > hero.Characters.CharacterId
+Ref: combat.Sessions.LocationId > world.Locations.LocationId
+Table combat.Battles {
+  BattleId int [not null, increment]
+  CharacterId int [not null]
+  SessionId int [not null]
+  DeckId int [not null]
+  EnemyId int [not null]
+  Status int [not null]
+  Wave int [not null]
+  RulesVersion int [not null]
+  SnapshotVersion int [not null]
+  Revision int [not null, default: `0`]
+  Snapshot nvarchar(max) [not null]
+  StartedAt datetime2(3) [not null, default: `SYSUTCDATETIME()`]
+  CompletedAt datetime2(3) [null]
+  Version rowversion [not null]
+  indexes {
+    BattleId [pk]
+    (CharacterId,BattleId) [unique]
+  }
+}
+
+Ref: combat.Battles.CharacterId > hero.Characters.CharacterId
+Ref: combat.Battles.EnemyId > world.Enemies.EnemyId
+Ref: combat.Battles.(CharacterId,SessionId) > combat.Sessions.(CharacterId,SessionId)
+Ref: combat.Battles.(CharacterId,DeckId) > cards.Decks.(CharacterId,DeckId)
+Table combat.Equipment {
+  CharacterId int [not null]
+  BattleId int [not null]
+  Slot varchar(48) [not null]
+  ItemId int [not null]
+  InstanceId uniqueidentifier [null]
+  indexes {
+    (BattleId,Slot) [pk]
+    (BattleId,ItemId) [unique]
+  }
+}
+
+Ref: combat.Equipment.(CharacterId,BattleId) > combat.Battles.(CharacterId,BattleId)
+Ref: combat.Equipment.(CharacterId,ItemId) > market.Inventory.(CharacterId,ItemId)
+Ref: combat.Equipment.(CharacterId,ItemId,InstanceId) > market.Instances.(CharacterId,ItemId,InstanceId)
+Table combat.Commands {
+  BattleId int [not null]
+  Revision int [not null, default: `0`]
+  RequestId uniqueidentifier [not null]
+  Operation varchar(48) [not null]
+  PayloadHash binary(32) [not null]
+  CreatedAt datetime2(3) [not null, default: `SYSUTCDATETIME()`]
+  indexes {
+    (BattleId,Revision) [pk]
+    (BattleId,RequestId) [unique]
+  }
+}
+
+Ref: combat.Commands.BattleId > combat.Battles.BattleId
+Table combat.Events {
+  BattleId int [not null]
+  Revision int [not null, default: `0`]
+  Position int [not null]
+  EventId uniqueidentifier [not null]
+  Round int [not null]
+  Actor varchar(48) [not null]
+  ActionCode varchar(48) [not null]
+  Payload nvarchar(max) [not null]
+  CreatedAt datetime2(3) [not null, default: `SYSUTCDATETIME()`]
+  indexes {
+    (BattleId,Revision,Position) [pk]
+    EventId [unique]
+  }
+}
+
+Ref: combat.Events.(BattleId,Revision) > combat.Commands.(BattleId,Revision)
+Table combat.Rewards {
+  BattleId int [not null]
+  CharacterId int [not null]
+  Xp int [not null]
+  Gold int [not null]
+  CopyId int [null]
+  DamageDelta int [not null]
+  LevelsGained int [not null]
+  AwardedAt datetime2(3) [not null]
+  indexes {
+    BattleId [pk]
+  }
+}
+
+Ref: combat.Rewards.(CharacterId,BattleId) > combat.Battles.(CharacterId,BattleId)
+Ref: combat.Rewards.(CharacterId,CopyId) > cards.OwnedCards.(CharacterId,CopyId)
+Table combat.ImportedWins {
+  LegacyBattleId int [not null]
+  SessionId int [not null]
+  indexes {
+    LegacyBattleId [pk]
+  }
+}
+
+Ref: combat.ImportedWins.SessionId > combat.Sessions.SessionId
