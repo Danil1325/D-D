@@ -49,14 +49,34 @@ public record ArenaActor(int PrimaryStat, int TalentBonus)
 
     public int Modifier(int bonus) => (int)Math.Floor((PrimaryStat + bonus - 10) / 2.0);
 
+    /// <summary>
+    /// The attribute a character attacks with: the class catalog's primary
+    /// attribute, falling back to the seeded classes (1 Healer, 2 Warrior,
+    /// 3 Magician, 4 Bard) when the class is not loaded.
+    /// </summary>
+    public static (AttributeType Attribute, int Score) PrimaryAttribute(PlayerCharacter player)
+    {
+        var attribute = player.CharacterClass?.PrimaryAttribute is AttributeType primary && primary != AttributeType.Health
+            ? primary
+            : player.ClassId switch
+            {
+                3 => AttributeType.Intelligence,
+                1 or 4 => AttributeType.Charisma,
+                _ => AttributeType.Strength
+            };
+        var score = attribute switch
+        {
+            AttributeType.Intelligence => player.Intelligence,
+            AttributeType.Charisma => player.Charisma,
+            AttributeType.Dexterity => player.Dexterity,
+            _ => player.Strength
+        };
+        return (attribute, score);
+    }
+
     public static ArenaActor Snapshot(PlayerCharacter player)
     {
-        var (attribute, score) = player.ClassId switch
-        {
-            1 or 3 => (AttributeType.Intelligence, player.Intelligence),
-            4 => (AttributeType.Charisma, player.Charisma),
-            _ => (AttributeType.Strength, player.Strength)
-        };
+        var (attribute, score) = PrimaryAttribute(player);
         return new(score,
         player.Talents.Where(t => t.AcquiredAtLevel <= player.Level)
             .Select(t => t.Talent)

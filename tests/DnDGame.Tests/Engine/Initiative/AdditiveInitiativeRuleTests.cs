@@ -11,7 +11,7 @@ namespace DnDGame.Tests.Engine.Initiative;
 public class AdditiveInitiativeRuleTests
 {
     [Fact]
-    public void CalculateScores_AddsDexterityAndDefenseToEachSidesD20Roll()
+    public void CalculateScores_AddsDexterityAndDefenseModifiersToEachSidesD20Roll()
     {
         var rule = new AdditiveInitiativeRule();
         var battleContext = new BattleContext(
@@ -22,8 +22,8 @@ public class AdditiveInitiativeRuleTests
         var result = rule.CalculateScores(battleContext, new SequentialDiceEngine(4, 6));
 
         Assert.True(result.Success);
-        Assert.Equal(9, result.Data!.PlayerScore);
-        Assert.Equal(16, result.Data.EnemyScore);
+        Assert.Equal(1, result.Data!.PlayerScore);  // 4 + floor((5 - 10) / 2) = 4 - 3
+        Assert.Equal(6, result.Data.EnemyScore);    // 6 + floor((10 - 10) / 2) = 6 + 0
         Assert.Equal(4, result.Data.PlayerDiceResult);
         Assert.Equal(6, result.Data.EnemyDiceResult);
     }

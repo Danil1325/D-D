@@ -103,4 +103,15 @@ public class Card : BaseEntity
     /// Navigation property for all instances of this card in play.
     /// </summary>
     public virtual ICollection<CardInstance> Instances { get; set; } = new List<CardInstance>();
+
+    /// <summary>
+    /// Copies every definition field (rarity, class, effects, lore, ...) into a
+    /// new card with its own empty instance list, e.g. for a deck upgrade.
+    /// </summary>
+    public Card Clone()
+    {
+        var copy = (Card)MemberwiseClone();
+        copy.Instances = new List<CardInstance>();
+        return copy;
+    }
 }

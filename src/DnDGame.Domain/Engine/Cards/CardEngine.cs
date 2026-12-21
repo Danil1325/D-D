@@ -69,10 +69,10 @@ public sealed class CardEngine : ICardEngine
                 card: card.Card.Name, result: $"{check.First} + {check.Second} + ({check.Modifier}) vs DC {check.Difficulty}: {check.Outcome}"));
         }
 
-        if (battleState.Arena == null) battleState.DiscardPile.Add(card);
         var description = check?.Outcome == CheckOutcome.Failure ? "Missed."
             : ApplyEffect(battleState, card, damageResult?.Data);
-        if (battleState.Arena != null) battleState.DiscardPile.Add(card);
+        // Discard after resolving, so a Draw card cannot reshuffle and draw itself.
+        battleState.DiscardPile.Add(card);
 
         battleState.BattleLog.Add(new BattleLogEntry(
             battleState.TurnNumber,
@@ -137,12 +137,13 @@ public sealed class CardEngine : ICardEngine
         var battleState = battleContext.BattleState;
         var targetsPlayer = TargetsPlayer(card);
 
-        // The player is always the one playing the card, so Strength is always
-        // theirs. Defense only applies when the target is the enemy — the player
+        // The player is always the one playing the card, so the attacking
+        // attribute (their class's primary attribute) is always theirs. Defense only applies when the target is the enemy — the player
         // has no Defense attribute (see PlayerCharacter), so a self/ally-targeted
         // card (friendly fire, self-harm effects) applies none.
         var bonus = battleState.Bonus(StrengthEffect.EffectType, EffectTarget.Player);
-        var power = battleState.Arena?.Modifier(bonus) ?? battleContext.Player.Strength + bonus;
+        var power = battleState.Arena?.Modifier(bonus)
+            ?? ArenaActor.PrimaryAttribute(battleContext.Player).Score + bonus;
         var defense = battleContext.Enemy.Defense;
         if (battleState.Arena != null) defense /= 4;
         return _damageCalculator.Calculate(new DamageRequest(

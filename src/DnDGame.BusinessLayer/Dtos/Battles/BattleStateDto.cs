@@ -87,8 +87,8 @@ public class BattleStateDto
         AvailableActions = battleDeck.Hand.Select(card => new CardAction(card.InstanceId,
             CanAct(battle) && card.GetEffectiveCost() <= battle.CurrentPlayerEnergy,
             battle.Arena != null && card.Card.EffectType == EffectType.Damage ? ArenaActor.Difficulty : null,
-            battle.Arena == null && !battle.DiceConsumed && battle.CombatDice.All(value => value > 0)
-                && card.Card.EffectType is EffectType.Damage or EffectType.Healing or EffectType.Protect)).ToArray(),
+            battle.Arena == null && DieIndexFor(card.Card.EffectType) is var die && die >= 0
+                && battle.CombatDice[die] > 0)).ToArray(),
         Id = battle.Id,
         GameSessionId = battle.GameSessionId,
         ArenaLocationId = battle.ArenaLocationId,
@@ -118,5 +118,14 @@ public class BattleStateDto
         DiceRollsRemaining = battle.DiceRollsRemaining,
         DiceConsumed = battle.DiceConsumed,
         RewardsGranted = battle.RewardsGranted
+    };
+
+    /// <summary>Combat die that boosts a card: red damage (0), blue healing (1), green block (2); -1 if none.</summary>
+    public static int DieIndexFor(EffectType? effectType) => effectType switch
+    {
+        EffectType.Damage => 0,
+        EffectType.Healing => 1,
+        EffectType.Protect => 2,
+        _ => -1
     };
 }

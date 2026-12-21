@@ -19,4 +19,6 @@ namespace DnDGame.BusinessLayer.Models;
 public sealed record EncounterSelectionContext(
     LocationId LocationId,
     int GameSessionId,
-    string? SubLocation = null);
+    string? SubLocation = null,
+    // Story-driven fights skip the location's recommended minimum level.
+    bool IgnoreLevelRequirement = false);
