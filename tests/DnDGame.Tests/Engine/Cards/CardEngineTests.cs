@@ -297,8 +297,9 @@ public class CardEngineTests
         _cardEngine.PlayCard(context, card);
 
         Assert.Equal(2, context.BattleState.Hand.Count);
-        Assert.Single(context.BattleState.DrawPile); // 3 reshuffled, 2 drawn
-        Assert.Empty(context.BattleState.DiscardPile);
+        Assert.Empty(context.BattleState.DrawPile); // 2 reshuffled, 2 drawn
+        // The played Draw card is discarded after resolving, so it cannot draw itself.
+        Assert.Same(card, Assert.Single(context.BattleState.DiscardPile));
     }
 
     [Fact]

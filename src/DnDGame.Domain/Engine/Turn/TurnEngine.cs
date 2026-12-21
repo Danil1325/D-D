@@ -89,7 +89,8 @@ public sealed class TurnEngine : ITurnEngine
         battleState.CurrentTurn = TurnType.Enemy;
         battleState.BattleStatus = BattleStatus.EnemyTurn;
 
-        if (battleState.Arena != null) battleState.EnemyBlock = 0;
+        // Enemy block lasts through one player turn, like the player's own block.
+        battleState.EnemyBlock = 0;
         _effectEngine.ApplyStartOfTurnEffects(battleState, TurnType.Enemy);
 
         return Succeed(battleState);

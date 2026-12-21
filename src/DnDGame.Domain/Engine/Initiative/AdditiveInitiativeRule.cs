@@ -6,9 +6,9 @@ namespace DnDGame.Domain.Engine.Initiative;
 
 /// <summary>
 /// Configurable MVP rule, same additive style as <see cref="Combat.AdditiveDamageRule"/>:
-/// each side rolls a d20 and adds a flat modifier — the player's Dexterity, the enemy's
-/// Defense (enemies have no Dexterity attribute; Defense is the closest existing stat
-/// representing how hard they are to catch off guard). Higher score acts first;
+/// each side rolls a d20 and adds an ability modifier, floor((score - 10) / 2) — from the
+/// player's Dexterity and the enemy's Defense (enemies have no Dexterity attribute; Defense
+/// is the closest existing stat representing how hard they are to catch off guard). Higher score acts first;
 /// InitiativeEngine handles the tie case itself.
 /// </summary>
 public sealed class AdditiveInitiativeRule : IInitiativeRule
@@ -39,9 +39,13 @@ public sealed class AdditiveInitiativeRule : IInitiativeRule
 
         return EngineResult<InitiativeScores>.Ok(
             new InitiativeScores(
-                battleContext.Player.Dexterity + playerDice,
-                battleContext.Enemy.Defense + enemyDice,
+                Modifier(battleContext.Player.Dexterity) + playerDice,
+                Modifier(battleContext.Enemy.Defense) + enemyDice,
                 playerDice,
                 enemyDice));
     }
+
+    // D&D ability modifier. Raw Dexterity (6-18) and Defense (6-26) use different
+    // scales, so adding them raw let high-Defense enemies almost always act first.
+    private static int Modifier(int score) => (int)Math.Floor((score - 10) / 2.0);
 }
