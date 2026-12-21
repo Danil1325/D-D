@@ -3,7 +3,7 @@
 //
 //   - AddCardBattleServices()      -> Card-battle feature components (Persoana 2, branch catalina).
 //   - AddBattleTurnSystemServices()-> Battle/Turn system integration surface (Persoana 1, branch battle_models).
-//   - AddMockData()                -> In-memory store + Mock* repositories for the mock-data phase.
+//   - AddGameRepositories()                -> In-memory store + Mock* repositories for the mock-data phase.
 //   - AddScenarioServices()        -> Interactive scenario engine (Persoana 3).
 
 // Program.cs only calls these four methods; every game-logic registration lives
@@ -35,9 +35,8 @@ using DnDGame.Domain.Engine.Scenario;
 using DnDGame.Domain.Engine.Turn;
 using DnDGame.Domain.Entities.Accounts;
 using DnDGame.Domain.Entities.Locations;
-using DnDGame.MockData;
-using DnDGame.MockData.Repositories;
-using DnDGame.MockData.Services;
+using DnDGame.API.Persistence;
+using DnDGame.API.Persistence.Repositories;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
@@ -228,55 +227,47 @@ public static class DependencyInjection
         return services;
     }
 
-    /// <summary>
-    /// Registers the in-memory data store, the Mock* repositories and the current
-    /// player service used during the mock-data phase.
-    /// </summary>
-    public static IServiceCollection AddMockData(this IServiceCollection services)
+    public static IServiceCollection AddGameRepositories(this IServiceCollection services)
     {
-        // One shared store instance backs all Mock* repositories, so data written
-        // by one request survives into the next (see MockDataBootstrapper remarks).
-        var mockDataStore = MockDataBootstrapper.CreateSeededStore();
-        services.AddSingleton(mockDataStore);
+        services.AddScoped<GameUnitOfWork>();
+        services.AddScoped<IEnemyRepository, EnemyRepository>();
+        services.AddScoped<IRaceRepository, RaceRepository>();
+        services.AddScoped<IClassRepository, ClassRepository>();
+        services.AddScoped<ICharacterRepository, CharacterRepository>();
+        services.AddScoped<ICharacterPortraitRepository, CharacterPortraitRepository>();
+        services.AddScoped<IAdventureRepository, AdventureRepository>();
+        services.AddScoped<ITalentRepository, TalentRepository>();
+        services.AddScoped<IGameSessionRepository, GameSessionRepository>();
+        services.AddScoped<IStoryNodeRepository, StoryNodeRepository>();
+        services.AddScoped<ICardCollectionRepository, CardCollectionRepository>();
+        services.AddScoped<IDeckRepository, DeckRepository>();
+        services.AddScoped<IBattleRepository, BattleRepository>();
+        services.AddScoped<IBattleDeckRepository, BattleDeckRepository>();
+        services.AddScoped<IAccountRepository, AccountRepository>();
+        services.AddScoped<IQuestRepository, QuestRepository>();
+        services.AddScoped<IPlayerQuestRepository, PlayerQuestRepository>();
+        services.AddScoped<IScenarioProgressRepository, ScenarioProgressRepository>();
+        services.AddScoped<IStorySceneRepository, StorySceneRepository>();
+        services.AddScoped<ILocationRepository, LocationRepository>();
+        services.AddScoped<ILocationDefinitionRepository, LocationDefinitionRepository>();
+        services.AddScoped<ILocationEncounterRepository, LocationEncounterRepository>();
+        services.AddScoped<ILocationProgressRepository, LocationProgressRepository>();
 
-        services.AddScoped<IEnemyRepository, MockEnemyRepository>();
-        services.AddScoped<IRaceRepository, MockRaceRepository>();
-        services.AddScoped<IClassRepository, MockClassRepository>();
-        services.AddScoped<ICharacterRepository, MockCharacterRepository>();
-        services.AddScoped<ICharacterPortraitRepository, MockCharacterPortraitRepository>();
-        services.AddScoped<IAdventureRepository, MockAdventureRepository>();
-        services.AddScoped<ITalentRepository, MockTalentRepository>();
-        services.AddScoped<IGameSessionRepository, MockGameSessionRepository>();
-        services.AddScoped<IStoryNodeRepository, MockStoryNodeRepository>();
-        services.AddScoped<ICardCollectionRepository, MockCardCollectionRepository>();
-        services.AddScoped<IDeckRepository, MockDeckRepository>();
-        services.AddScoped<IBattleRepository, MockBattleRepository>();
-        services.AddScoped<IBattleDeckRepository, MockBattleDeckRepository>();
-        services.AddScoped<IAccountRepository, MockAccountRepository>();
-        services.AddScoped<IQuestRepository, MockQuestRepository>();
-        services.AddScoped<IPlayerQuestRepository, MockPlayerQuestRepository>();
-        services.AddScoped<IScenarioProgressRepository, MockScenarioProgressRepository>();
-        services.AddScoped<IStorySceneRepository, MockStorySceneRepository>();
-        services.AddScoped<ILocationRepository, MockLocationRepository>();
-        services.AddScoped<ILocationDefinitionRepository, MockLocationDefinitionRepository>();
-        services.AddScoped<ILocationEncounterRepository, MockLocationEncounterRepository>();
-        services.AddScoped<ILocationProgressRepository, MockLocationProgressRepository>();
-
-        services.AddScoped<IAchievementRepository, MockAchievementRepository>();
-        services.AddScoped<IAchievementProgressRepository, MockAchievementProgressRepository>();
-        services.AddScoped<IAchievementEventRepository, MockAchievementEventRepository>();
+        services.AddScoped<IAchievementRepository, AchievementRepository>();
+        services.AddScoped<IAchievementProgressRepository, AchievementProgressRepository>();
+        services.AddScoped<IAchievementEventRepository, AchievementEventRepository>();
 
         services.AddScoped<IAchievementService, AchievementService>();
 
-        services.AddScoped<ISkillDefinitionRepository, MockSkillDefinitionRepository>();
-        services.AddScoped<ICharacterSkillRepository, MockCharacterSkillRepository>();
+        services.AddScoped<ISkillDefinitionRepository, SkillDefinitionRepository>();
+        services.AddScoped<ICharacterSkillRepository, CharacterSkillRepository>();
         services.AddScoped<ISkillService, SkillService>();
 
-        services.AddScoped<ICollectionRepository, MockCollectionRepository>();
+        services.AddScoped<ICollectionRepository, CollectionRepository>();
         services.AddScoped<ICollectionService, CollectionService>();
 
-        services.AddScoped<IShopItemRepository, MockShopItemRepository>();
-        services.AddScoped<ICharacterInventoryRepository, MockCharacterInventoryRepository>();
+        services.AddScoped<IShopItemRepository, ShopItemRepository>();
+        services.AddScoped<ICharacterInventoryRepository, CharacterInventoryRepository>();
         services.AddScoped<IShopService, ShopService>();
 
         services.AddHttpContextAccessor();
@@ -286,14 +277,11 @@ public static class DependencyInjection
         services.AddScoped<ICardService, CardService>();
         services.AddScoped<IDeckService, DeckService>();
 
-        // Auth: PasswordHasher<Account> is the real, non-mock implementation (no
-        // "mock hashing" phase — there's nothing database-specific about it), kept
-        // here only because this is where every other feature service is wired.
         services.AddSingleton<IPasswordHasher<Account>, PasswordHasher<Account>>();
         services.AddScoped<IAccountService, AccountService>();
 
         // Registered here (rather than AddScenarioServices) because BattleService
-        // (below, same method) depends on it directly — keeping both in AddMockData
+        // (below, same method) depends on it directly — keeping both in AddGameRepositories
         // means any composition that needs IBattleService stays self-sufficient
         // without also requiring AddScenarioServices.
         services.AddScoped<ILocationEncounterService, LocationEncounterService>();

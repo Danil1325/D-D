@@ -8,6 +8,8 @@ namespace DnDGame.Domain.Entities.Accounts;
 /// </summary>
 public class Account : BaseEntity
 {
+    public bool IsActive { get; set; } = true;
+
     public int? CharacterId { get; set; }
 
     public string Username { get; set; } = string.Empty;

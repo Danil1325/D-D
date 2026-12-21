@@ -5,6 +5,8 @@
 // No game logic belongs here — this stays infrastructure-only, even after later phases.
 
 using DnDGame.API.CompositionRoot;
+using DnDGame.API.Persistence;
+using Microsoft.EntityFrameworkCore;
 using DnDGame.API.Middleware;
 using Microsoft.AspNetCore.Authentication.Cookies;
 
@@ -80,9 +82,10 @@ builder.Services.AddAuthorization();
 
 // Lets controllers be found and routed to automatically.
 builder.Services.AddControllers(options => options.Filters.Add<ProfileSaveFilter>());
-builder.Services.AddSingleton(new DnDGame.MockData.JsonPlayerProfileStore(
-    builder.Configuration["Arena:ProfilePath"] ?? Path.Combine(
-    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TheCrownOfAsh", "arena-profiles.json")));
+var connection = builder.Configuration.GetConnectionString("Ashtonia")
+    ?? throw new InvalidOperationException("Configure ConnectionStrings:Ashtonia for SQL Server.");
+builder.Services.AddDbContext<AshtoniaDbContext>(options => options.UseSqlServer(connection));
+builder.Services.AddScoped<ArenaPersistence>();
 
 // These two together generate the Swagger/OpenAPI page you can browse to in a
 // dev environment (e.g. https://localhost:xxxx/swagger) to see and try every
@@ -113,17 +116,28 @@ builder.Services.AddSwaggerGen(options =>
 });
 
 // --- Feature components, one extension method per owner (see CompositionRoot) ---
-// Card-battle feature (Persoana 2), battle/turn system integration surface
-// (Persoana 1), and the mock-data phase. The container is intentionally lazy:
-// the unresolved "Person 1 seams" documented there don't prevent startup.
 builder.Services.AddCardBattleServices();
 builder.Services.AddBattleTurnSystemServices();
-builder.Services.AddMockData();
+builder.Services.AddGameRepositories();
 builder.Services.AddScenarioServices();
 
 var app = builder.Build();
-app.Services.GetRequiredService<DnDGame.MockData.JsonPlayerProfileStore>()
-    .Load(app.Services.GetRequiredService<DnDGame.MockData.InMemoryGameDataStore>());
+
+// Fail at startup rather than serving an empty catalog if a migration is missing.
+await using (var scope = app.Services.CreateAsyncScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<AshtoniaDbContext>();
+    var persistence = scope.ServiceProvider.GetRequiredService<ArenaPersistence>();
+    var data = scope.ServiceProvider.GetRequiredService<GameUnitOfWork>();
+    await using var tx = await db.Database.BeginTransactionAsync();
+    await persistence.LockAsync(readOnly: true);
+    await persistence.LoadAsync(data);
+    if (data.Classes.Any(c => !data.Starters.ContainsKey(c.Id)))
+        throw new InvalidDataException("SQL starter deck missing for a playable class.");
+    await tx.CommitAsync();
+    app.Logger.LogInformation("SQL catalog loaded: {Classes} classes, {Heroes} heroes, {Battles} active battles.",
+        data.Classes.Count, data.Characters.Count, data.Battles.Count(b => b.Status == DnDGame.Domain.Enums.GameSessionStatus.InProgress));
+}
 
 // --- Configure the HTTP request pipeline (middleware) ---
 

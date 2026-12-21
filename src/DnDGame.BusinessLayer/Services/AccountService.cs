@@ -60,7 +60,7 @@ public class AccountService : IAccountService
         ValidateLogin(request);
 
         var account = await _accountRepository.GetByEmailAsync(request.Email);
-        if (account is null)
+        if (account is null || !account.IsActive)
         {
             throw new DomainException(AccountErrorCodes.InvalidCredentials, "Invalid email or password.");
         }
@@ -77,7 +77,7 @@ public class AccountService : IAccountService
     public async Task<CurrentUserDto?> GetByIdAsync(int accountId)
     {
         var account = await _accountRepository.GetByIdAsync(accountId);
-        return account is null ? null : CurrentUserDto.FromDomain(account);
+        return account is null || !account.IsActive ? null : CurrentUserDto.FromDomain(account);
     }
 
     private static void ValidateRegistration(RegisterRequestDto request)

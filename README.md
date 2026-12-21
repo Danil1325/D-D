@@ -35,8 +35,8 @@ no longer in the repo.)
   - Remaining: no controllers yet for Character, Adventure/story-graph, or
     GameSession.
 - [ ] Phase 5 — Full backend test pass via mock data + Swagger
-- [ ] Phase 6 — DataAccessLayer + EF Core + PostgreSQL
-- [ ] Phase 7 — Replace mock data with database repositories
+- [x] Phase 6 — EF Core 8 + SQL Server
+- [x] Phase 7 — SQL-backed game repositories
 - [ ] Phase 8 — Database-backed test pass
 - [ ] Phase 9 — React frontend
 - [x] Phase 10 — Connect frontend to API *(partial — see Authentication below;
@@ -60,23 +60,15 @@ DnDGame.sln
 │   │                            ability-use), card-effect strategies, DTOs,
 │   │                            application services, repository interfaces,
 │   │                            validation, error handling.
-│   ├── DnDGame.MockData/        In-memory data store, seed data, Mock* repositories,
-│   │                            current-player service. No database yet.
 │   └── DnDGame.API/             ASP.NET Core Web API — controllers, DI composition
 │                                 root, middleware, Program.cs, Swagger.
 └── tests/
-    └── DnDGame.Tests/           xUnit test suite (401 tests as of this writing).
+    └── DnDGame.Tests/           xUnit test suite (including repository fixtures).
 ```
 
-`DnDGame.Domain` currently contains 26 entity classes and 23 enums. `DnDGame.MockData`
-seeds 4 races, 4 classes, 16 portraits, 12 talents, 21 enemies, a 60-card catalogue,
-and one small branching adventure ("The Whispering Crypt") exercising all 7
-`ChoiceOutcomeType` values. See `docs/ARCHITECTURE.md` for the full breakdown, or
-browse `src/DnDGame.Domain/` and `src/DnDGame.MockData/` directly.
+The API uses EF Core 8 with SQL Server. Each MVC action receives a request-scoped domain graph populated from SQL inside a transaction. The repository interfaces expose the same domain objects to the existing game engine. Writes are committed before the response. Reads share a SQL application lock and writes take an exclusive lock. This design suits the local single-player deployment.
 
-`DnDGame.DataAccessLayer` is planned as a sibling to `MockData` for Phase 6, implementing
-the same `BusinessLayer` repository interfaces via EF Core + PostgreSQL, so mock data can
-be swapped out without touching the API or business layer.
+The test project owns its fixtures. Production has no fallback to seed files or local profile JSON.
 
 ## API surface
 
@@ -136,7 +128,7 @@ Cookie-based, via ASP.NET Core's built-in cookie authentication — deliberately
 JWT (see `docs/ARCHITECTURE.md` §19 for the reasoning: single first-party browser
 client, no token storage/XSS exposure on the frontend, real server-side logout).
 
-- `Account` (Domain), `IAccountRepository`/`MockAccountRepository`, and
+- `Account` (Domain), `IAccountRepository`/`AccountRepository`, and
   `IAccountService`/`AccountService` follow the same Entity → Repository → Service
   → Controller pattern as every other feature (`Deck`, `Card`, `Battle`).
 - Passwords are hashed with `Microsoft.AspNetCore.Identity.PasswordHasher<Account>`
@@ -146,18 +138,14 @@ client, no token storage/XSS exposure on the frontend, real server-side logout).
   (`Lax`/`SameAsRequest` in dev, `None`/`Always` otherwise), and CORS is restricted
   to an explicit, configuration-driven frontend origin with `AllowCredentials()` —
   required because the frontend lives in a separate repo/origin.
-- **Deliberately unrelated to `ICurrentPlayerService`**: there is still no
-  Account-to-`PlayerCharacter` link. `ICurrentPlayerService` (used by
-  Deck/Card/Battle) is untouched and still resolves the mock fixed id — this was an
-  explicit decision, not an oversight, to avoid inventing an account/character
-  relationship no one has designed yet.
+- AuthenticatedPlayerService resolves the account from the signed session cookie and looks up the linked character.
 - The React frontend (`TheCrownofAsh_FrontEnd`, branch `LogareRegistrareCookies`)
   is already wired to all four endpoints via `src/api/authApi.ts`, including a
   session check on load (`GET /api/auth/me`) so a login survives a page refresh.
 
 ## Running it locally
 
-Requires the [.NET 8 SDK](https://dotnet.microsoft.com/download).
+Requires the [.NET 8 SDK](https://dotnet.microsoft.com/download) and a populated AshtoniaDB. Configure ConnectionStrings__Ashtonia outside development. For an existing installation with the initial SQL reference import, apply [14-Sql-Catalog.sql](docs/database/14-Sql-Catalog.sql) once. The script reads the archived reference data only during migration. Back up the full SQL database, including world.CatalogDetails and hero.GameProgress. Startup validates SQL access and deserializes saved battles.
 
 ```bash
 dotnet restore
@@ -171,4 +159,4 @@ This opens Swagger at `/swagger` with the endpoints listed above.
 dotnet test
 ```
 
-Runs the full xUnit suite (401 tests, 0 failures as of this writing).
+Runs the full xUnit suite.

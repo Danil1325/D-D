@@ -21,7 +21,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\DnDGame.API\DnDGame.API.csproj" />
     <ProjectReference Include="..\..\src\DnDGame.BusinessLayer\DnDGame.BusinessLayer.csproj" />
-    <ProjectReference Include="..\..\src\DnDGame.MockData\DnDGame.MockData.csproj" />
   </ItemGroup>
 
 </Project>

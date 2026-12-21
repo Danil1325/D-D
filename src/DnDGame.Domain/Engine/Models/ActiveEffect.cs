@@ -40,7 +40,8 @@ public abstract class ActiveEffect
     }
 
     /// <summary>Unique identity for this application of an effect.</summary>
-    public Guid EffectInstanceId { get; } = Guid.NewGuid();
+    [System.Text.Json.Serialization.JsonInclude]
+    public Guid EffectInstanceId { get; private init; } = Guid.NewGuid();
 
     /// <summary>Stable discriminator used by an effect engine, for example <c>Burn</c>.</summary>
     public string Type { get; }

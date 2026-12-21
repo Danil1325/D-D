@@ -1,3 +1,4 @@
+using ArenaService = DnDGame.API.Persistence.ArenaService;
 using System.Security.Claims;
 using DnDGame.API.CompositionRoot;
 using DnDGame.BusinessLayer.Common.Exceptions;
@@ -83,6 +84,7 @@ public class ArenaIntegrationTests
             var saved = restored.Battles.Single();
             Assert.Equal(2, saved.Arena!.WeaponBonus);
             Assert.Equal(2, saved.ActiveEffects.Single().Duration);
+            Assert.Equal(battle.ActiveEffects.Single().EffectInstanceId, saved.ActiveEffects.Single().EffectInstanceId);
             Assert.Equal(battle.BattleLog.Last().Id, saved.BattleLog.Last().Id);
             var deck = restored.BattleDecks.Single();
             Assert.Contains(deck.Deck.Cards, c => c.Name == card);

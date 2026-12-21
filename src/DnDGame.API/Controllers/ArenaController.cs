@@ -1,6 +1,6 @@
 using System.Security.Claims;
 using DnDGame.BusinessLayer.Dtos.Battles;
-using DnDGame.MockData;
+using DnDGame.API.Persistence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 

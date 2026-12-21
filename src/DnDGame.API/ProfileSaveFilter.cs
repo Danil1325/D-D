@@ -1,25 +1,39 @@
-using DnDGame.MockData;
+using System.Security.Claims;
+using DnDGame.API.Persistence;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Mvc.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 
-public sealed class ProfileSaveFilter(InMemoryGameDataStore store, JsonPlayerProfileStore profiles) : IAsyncActionFilter
+internal sealed class ProfileSaveFilter(GameUnitOfWork store, AshtoniaDbContext db,
+    ArenaPersistence persistence) : IAsyncActionFilter
 {
-    private static readonly SemaphoreSlim Gate = new(1, 1);
 
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
         var request = context.HttpContext.Request;
-        if (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method))
+        await using var tx = await db.Database.BeginTransactionAsync();
+        var readOnly = HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method);
+        await persistence.LockAsync(readOnly);
+        await persistence.LoadAsync(store);
+        var endpoint = context.HttpContext.GetEndpoint();
+        if (endpoint?.Metadata.GetMetadata<IAuthorizeData>() != null &&
+            endpoint.Metadata.GetMetadata<IAllowAnonymous>() == null &&
+            (!int.TryParse(context.HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+             !store.Accounts.Any(account => account.Id == accountId && account.IsActive)))
         {
-            await next();
+            await context.HttpContext.SignOutAsync();
+            context.Result = new UnauthorizedResult();
             return;
         }
 
-        await Gate.WaitAsync(context.HttpContext.RequestAborted);
-        try
-        {
-            var result = await next();
-            if (result.Exception == null) profiles.Save(store);
-        }
-        finally { Gate.Release(); }
+        var result = await next();
+        if (result.Exception != null || result.Canceled ||
+            result.Result is IStatusCodeActionResult { StatusCode: >= 400 }) return;
+        if (!readOnly)
+            await persistence.SaveAsync(store);
+        await tx.CommitAsync();
     }
 }
