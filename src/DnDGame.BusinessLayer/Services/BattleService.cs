@@ -153,7 +153,7 @@ public class BattleService : IBattleService
         // duplicating it — only an EnemyId it currently offers may be fought,
         // regardless of what the client claims.
         var selection = await _locationEncounterService.GetAvailableEncountersAsync(
-            new EncounterSelectionContext(request.LocationId, session.Id, request.SubLocation));
+            new EncounterSelectionContext(request.LocationId, session.Id, request.SubLocation, request.IgnoreLevelRequirement));
         if (!selection.AvailableEncounters.Any(option => option.EnemyId == request.EnemyId))
         {
             throw new DomainException(
@@ -301,17 +301,12 @@ public class BattleService : IBattleService
         var context = new BattleContext(player, enemy, state);
 
         var diceBonus = 0;
+        var dieIndex = -1;
         if (request.UseDice)
         {
             if (battle.Arena != null) throw new DomainException(ErrorCodes.Conflict, "Attack checks are automatic.");
-            var dieIndex = card?.Card.EffectType switch
-            {
-                EffectType.Damage => 0,
-                EffectType.Healing => 1,
-                EffectType.Protect => 2,
-                _ => -1
-            };
-            if (dieIndex < 0 || battle.DiceConsumed || battle.CombatDice[dieIndex] == 0)
+            dieIndex = BattleStateDto.DieIndexFor(card?.Card.EffectType);
+            if (dieIndex < 0 || battle.CombatDice[dieIndex] == 0)
                 throw new DomainException(ErrorCodes.Conflict, "A matching dice bonus is not available.");
             diceBonus = battle.CombatDice[dieIndex];
         }
@@ -331,7 +326,15 @@ public class BattleService : IBattleService
             throw new DomainException(result.ErrorCode ?? EngineErrorCodes.InvalidAction, result.Message);
         }
 
-        if (diceBonus > 0) battle.DiceConsumed = true;
+        if (diceBonus > 0)
+        {
+            // Only the used die is spent; the others stay available this turn.
+            // Rolling locks once any bonus is spent, so a spent die cannot be re-rolled.
+            var dice = battle.CombatDice.ToArray();
+            dice[dieIndex] = 0;
+            battle.CombatDice = dice;
+            battle.DiceConsumed = true;
+        }
         ApplyState(battle, result.Data);
         ApplyState(battleDeck, result.Data);
         await AwardCombatExperienceAsync(battle, player, enemy);
@@ -483,13 +486,11 @@ public class BattleService : IBattleService
                 if (attacks.Count > 0)
                 {
                     var original = attacks[0];
-                    var upgrade = new Card
-                    {
-                        Id = original.Id, Name = original.Name.TrimEnd('+') + "+",
-                        BaseCost = original.BaseCost, BaseDamage = original.BaseDamage + 1,
-                        EffectType = original.EffectType, TargetType = original.TargetType, CardType = original.CardType,
-                        Description = $"Deal {original.BaseDamage + 1} base damage."
-                    };
+                    // Clone keeps rarity, class, effects and lore; only the upgrade fields change.
+                    var upgrade = original.Clone();
+                    upgrade.Name = original.Name.TrimEnd('+') + "+";
+                    upgrade.BaseDamage = original.BaseDamage + 1;
+                    upgrade.Description = $"Deal {upgrade.BaseDamage} base damage.";
                     deck.Deck.Cards.Remove(original);
                     deck.Deck.Cards.Add(upgrade);
                     battle.CardReward = upgrade.Name;

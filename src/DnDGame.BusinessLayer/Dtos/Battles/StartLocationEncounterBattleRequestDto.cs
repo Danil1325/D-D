@@ -18,4 +18,7 @@ public class StartLocationEncounterBattleRequestDto
     public LocationId LocationId { get; set; }
     public int EnemyId { get; set; }
     public string? SubLocation { get; set; }
+
+    /// <summary>Set for battles the story starts; skips the location's minimum-level gate.</summary>
+    public bool IgnoreLevelRequirement { get; set; }
 }

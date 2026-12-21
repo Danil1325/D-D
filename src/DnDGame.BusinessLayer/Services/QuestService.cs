@@ -189,18 +189,31 @@ public sealed class QuestService : IQuestService
             throw new DomainException(ErrorCodes.Conflict, $"Quest '{quest.Title}' has no remaining objectives.");
         }
 
-        var objective = quest.Objectives[objectiveIndex];
+        // Optional objectives may be skipped: a later objective counts as current
+        // when every objective before it, from the current one, is optional.
+        var targetIndex = objectiveIndex;
+        while (targetIndex < quest.Objectives.Count - 1 &&
+               quest.Objectives[targetIndex].Id != objectiveId &&
+               quest.Objectives[targetIndex].IsOptional)
+        {
+            targetIndex++;
+        }
+
+        var objective = quest.Objectives[targetIndex];
         if (objective.Id != objectiveId)
         {
             throw new DomainException(
                 ErrorCodes.Conflict,
-                $"Objective {objectiveId} is not the current objective of '{quest.Title}'; the current objective is {objective.Id}.");
+                $"Objective {objectiveId} is not the current objective of '{quest.Title}'; the current objective is {quest.Objectives[objectiveIndex].Id}.");
         }
+
+        objectiveIndex = targetIndex;
 
         var progress = await _scenarioProgressRepository.GetByGameSessionAsync(session.Id);
 
         playerQuest.ObjectiveProgress.TryGetValue(objective.Id, out var currentProgress);
-        var newProgress = currentProgress + amount;
+        // Never record more than the objective needs (e.g. 5/5, not 7/5).
+        var newProgress = Math.Min(objective.RequiredAmount, currentProgress + amount);
         playerQuest.ObjectiveProgress[objective.Id] = newProgress;
 
         if (newProgress < objective.RequiredAmount)

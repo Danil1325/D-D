@@ -56,7 +56,8 @@ public sealed class LocationEncounterService : ILocationEncounterService
         var character = await RequireCharacterAsync(session);
 
         var locationDefinition = await _locationDefinitionRepository.GetByIdAsync(context.LocationId);
-        if (locationDefinition is not null && character.Level < locationDefinition.RecommendedMinimumLevel)
+        if (locationDefinition is not null && !context.IgnoreLevelRequirement &&
+            character.Level < locationDefinition.RecommendedMinimumLevel)
         {
             return Empty(context.LocationId);
         }

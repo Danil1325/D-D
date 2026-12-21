@@ -15,6 +15,7 @@ public sealed class ArenaService(GameUnitOfWork store, ICharacterService charact
     IBattleService battles, ILocationEncounterService encounters)
 {
     private static readonly SemaphoreSlim StartGate = new(1, 1);
+    private const int WarriorClassId = 2;
 
     public record Save(int BattleId, int LocationId, int Round);
 
@@ -65,7 +66,9 @@ public sealed class ArenaService(GameUnitOfWork store, ICharacterService charact
             {
                 ShopItemCategory.Weapons => 0,
                 ShopItemCategory.Armor => 1,
-                _ => battle.Equipment[2] == null ? 2 : 3
+                _ => battle.Equipment[2] == null ? 2
+                    : battle.Equipment[3] == null ? 3
+                    : throw new DomainException(ErrorCodes.Conflict, "Both charm slots are full. Unequip a charm first.")
             }, itemId);
         }
         battle.BattleLog.Add(new(battle.CurrentRound, "Player", "Inventory", result: item.Name));
@@ -151,7 +154,7 @@ public sealed class ArenaService(GameUnitOfWork store, ICharacterService charact
             var enemyId = request.EnemyId;
             if (request.LocationId is int location && enemyId is null)
             {
-                var available = await encounters.GetAvailableEncountersAsync(new EncounterSelectionContext((LocationId)location, session.Id));
+                var available = await encounters.GetAvailableEncountersAsync(new EncounterSelectionContext((LocationId)location, session.Id, IgnoreLevelRequirement: true));
                 enemyId = available.AvailableEncounters.FirstOrDefault()?.EnemyId
                     ?? throw new DomainException(ErrorCodes.Conflict, "No encounters are available at this location.");
             }
@@ -159,16 +162,22 @@ public sealed class ArenaService(GameUnitOfWork store, ICharacterService charact
             var standalone = request.RulesVersion == 2 && request.LocationId == null;
             var deckName = standalone ? $"Arena class {character.ClassId}" : "Arena starter";
             var deck = store.Decks.FirstOrDefault(deck => deck.CharacterId == character.Id && deck.Name == deckName);
-            if (deck is null)
+            var starter = store.Starters[character.ClassId];
+            var definitions = starter.Select(row => store.Cards.Single(c => c.Id == row.CardId)).ToList();
+            // Story decks used to be built from the Warrior starter for every class.
+            // Rebuild an untouched one so the character plays with their own class's cards.
+            var hasWarriorStarter = deck != null && !standalone && character.ClassId != WarriorClassId &&
+                deck.Cards.Select(card => card.Id).Order().SequenceEqual(
+                    store.Starters[WarriorClassId].SelectMany(row => Enumerable.Repeat(row.CardId, row.Quantity)).Order());
+            if (deck is null || hasWarriorStarter)
             {
-                var starter = store.Starters[standalone ? character.ClassId : 2];
-                var definitions = starter.Select(row => store.Cards.Single(c => c.Id == row.CardId)).ToList();
-                deck = new Deck
+                var cards = definitions.SelectMany((card,index) => Enumerable.Repeat(card, starter[index].Quantity)).ToList();
+                if (deck is null)
                 {
-                    Id = store.GetNextDeckId(), CharacterId = character.Id, Name = deckName,
-                    Cards = definitions.SelectMany((card,index) => Enumerable.Repeat(card, starter[index].Quantity)).ToList()
-                };
-                store.Decks.Add(deck);
+                    deck = new Deck { Id = store.GetNextDeckId(), CharacterId = character.Id, Name = deckName, Cards = cards };
+                    store.Decks.Add(deck);
+                }
+                else deck.Cards = cards;
                 var collection = store.CardCollections.FirstOrDefault(collection => collection.PlayerCharacterId == character.Id);
                 if (collection is null)
                 {
@@ -190,7 +199,10 @@ public sealed class ArenaService(GameUnitOfWork store, ICharacterService charact
                 return await battles.StartLocationEncounterBattleAsync(new StartLocationEncounterBattleRequestDto
                 {
                     GameSessionId = session.Id, DeckId = deck.Id, EnemyId = selectedEnemy,
-                    LocationId = (LocationId)locationId
+                    LocationId = (LocationId)locationId,
+                    // A fight the story leads into must happen even if the location's
+                    // recommended level is above the hero's (e.g. Darkstorm Keep, level 8+).
+                    IgnoreLevelRequirement = true
                 });
             try
             {

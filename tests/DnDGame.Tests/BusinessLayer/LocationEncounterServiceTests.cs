@@ -29,6 +29,17 @@ public class LocationEncounterServiceTests
     }
 
     [Fact]
+    public async Task BelowRecommendedMinimumLevel_StoryBattleStillReturnsEncounters()
+    {
+        var (service, _, _) = CreateScenario(characterLevel: 1); // Darkstorm Keep requires level 8
+
+        var result = await service.GetAvailableEncountersAsync(
+            new EncounterSelectionContext(LocationId.DarkstormKeep, GameSessionId: 1, IgnoreLevelRequirement: true));
+
+        Assert.NotEmpty(result.AvailableEncounters);
+    }
+
+    [Fact]
     public async Task AtOrAboveRecommendedMinimumLevel_ReturnsUnrestrictedEncounters()
     {
         var (service, _, _) = CreateScenario(characterLevel: 1); // Whispering Woods requires level 1, no restricted slots

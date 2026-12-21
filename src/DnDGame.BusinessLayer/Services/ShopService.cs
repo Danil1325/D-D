@@ -16,17 +16,23 @@ public class ShopService : IShopService
     private readonly ICharacterInventoryRepository _inventoryRepository;
     private readonly ICharacterRepository _characterRepository;
     private readonly ICurrentPlayerService _currentPlayerService;
+    private readonly IGameSessionRepository? _gameSessionRepository;
+    private readonly IBattleRepository? _battleRepository;
 
     public ShopService(
         IShopItemRepository shopItemRepository,
         ICharacterInventoryRepository inventoryRepository,
         ICharacterRepository characterRepository,
-        ICurrentPlayerService currentPlayerService)
+        ICurrentPlayerService currentPlayerService,
+        IGameSessionRepository? gameSessionRepository = null,
+        IBattleRepository? battleRepository = null)
     {
         _shopItemRepository = shopItemRepository;
         _inventoryRepository = inventoryRepository;
         _characterRepository = characterRepository;
         _currentPlayerService = currentPlayerService;
+        _gameSessionRepository = gameSessionRepository;
+        _battleRepository = battleRepository;
     }
 
     public async Task<IReadOnlyList<ShopItemDto>> GetCatalogAsync()
@@ -105,6 +111,7 @@ public class ShopService : IShopService
             quantitiesToSell[line.ItemId] = quantitiesToSell.GetValueOrDefault(line.ItemId) + line.Quantity;
         }
 
+        var equipped = await CountEquippedItemsAsync(character.Id);
         var totalValue = 0;
         var resolvedSales = new List<(CharacterInventoryEntry Entry, int Quantity)>();
         foreach (var (itemId, quantity) in quantitiesToSell)
@@ -112,6 +119,13 @@ public class ShopService : IShopService
             if (!inventoryByItemId.TryGetValue(itemId, out var entry) || quantity > entry.Quantity)
             {
                 throw new DomainException(ShopErrorCodes.InsufficientItemQuantity, $"Character {character.Id} does not own enough of item {itemId} to sell {quantity}.");
+            }
+
+            // An item equipped in an unfinished battle keeps granting its bonus there,
+            // so the copies in use cannot be sold until they are unequipped.
+            if (entry.Quantity - quantity < equipped.GetValueOrDefault(itemId))
+            {
+                throw new DomainException(ErrorCodes.Conflict, $"Item {itemId} is equipped in an unfinished battle. Unequip it before selling.");
             }
 
             var shopItem = await _shopItemRepository.GetByIdAsync(itemId)
@@ -131,6 +145,27 @@ public class ShopService : IShopService
         await _characterRepository.UpdateAsync(character);
 
         return await BuildShopStateAsync(character);
+    }
+
+    /// <summary>How many copies of each item are equipped across the character's in-progress battles.</summary>
+    private async Task<Dictionary<int, int>> CountEquippedItemsAsync(int characterId)
+    {
+        var counts = new Dictionary<int, int>();
+        if (_gameSessionRepository is null || _battleRepository is null)
+        {
+            return counts;
+        }
+
+        foreach (var session in await _gameSessionRepository.GetByCharacterIdAsync(characterId))
+        {
+            var battle = await _battleRepository.GetActiveByGameSessionIdAsync(session.Id);
+            foreach (var itemId in battle?.Equipment.OfType<int>() ?? [])
+            {
+                counts[itemId] = counts.GetValueOrDefault(itemId) + 1;
+            }
+        }
+
+        return counts;
     }
 
     private async Task<PlayerCharacter> ResolveCurrentCharacterAsync()

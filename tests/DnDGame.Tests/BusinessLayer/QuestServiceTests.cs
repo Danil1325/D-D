@@ -483,6 +483,20 @@ public class QuestServiceTests
     }
 
     [Fact]
+    public async Task UpdateObjective_SkipsALeadingOptionalObjective()
+    {
+        // MQ-01 starts with optional objective 101 (a failed statue inspection must not block the quest).
+        var (service, store, _, _, _) = CreateScenario();
+        var firstMainQuestId = QuestId(store, "MQ-01");
+        await service.StartQuestAsync(1, firstMainQuestId);
+
+        var result = await service.UpdateObjectiveAsync(1, firstMainQuestId, objectiveId: 102);
+
+        Assert.True(result.ObjectiveCompleted);
+        Assert.Equal(2, result.NextObjectiveIndex);
+    }
+
+    [Fact]
     public async Task UpdateObjective_CompletingTheLastObjective_CompletesTheQuest()
     {
         var (service, store, player, _, _) = CreateScenario();
